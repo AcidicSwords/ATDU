@@ -315,7 +315,7 @@ export function simulate(p, steps, random = rnd) {
 export function exportText(wagers, ledger) {
   const lines = [];
   lines.push("ATDU ledger");
-  lines.push("O = Open   C = Coin   A/B = Side   ∅ = Skipped   r = Revision");
+  lines.push("O/C = Flip   A/B = Side   ∅ = Skipped   r = Revision");
   lines.push("");
   lines.push("Wagers");
   for (const wager of wagers) {

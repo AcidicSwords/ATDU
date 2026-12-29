@@ -9,10 +9,10 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 export const WAGER_STRUCTURES = Object.freeze([
-  Object.freeze({ key: "NOT", form: "DO X / DO NOT DO X", label: "Enactment", description: "Whether to do something" }),
-  Object.freeze({ key: "BIFURCATION", form: "X THROUGH Y / X THROUGH Z", label: "Route", description: "Two ways to get the same result" }),
-  Object.freeze({ key: "ASYMPTOTE", form: "X AT MOST Y / X AT LEAST Y", label: "Range", description: "An upper or lower limit" }),
-  Object.freeze({ key: "PRECEDENCE", form: "X BEFORE Y / X AFTER Y", label: "Precedence", description: "Before or after a time or event" }),
+  Object.freeze({ key: "NOT", form: "Do X / Do not do X", label: "Enactment", description: "Whether to do something" }),
+  Object.freeze({ key: "BIFURCATION", form: "X through Y / X through Z", label: "Route", description: "Two ways to reach the same result" }),
+  Object.freeze({ key: "ASYMPTOTE", form: "X at most Y / X at least Y", label: "Range", description: "An upper or lower limit" }),
+  Object.freeze({ key: "PRECEDENCE", form: "X before Y / X after Y", label: "Precedence", description: "Before or after a time or event" }),
 ]);
 
 export const TEXT_LIMITS = Object.freeze({ code: 2, scope: 72, situation: 72, term: 72, side: 168 });
@@ -112,7 +112,7 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
   if (constructor === "NOT") {
     if (!variables.act) errors.act = "Enter an activity.";
   } else if (constructor === "BIFURCATION") {
-    if (!variables.consequence) errors.consequence = "Enter a result for both routes.";
+    if (!variables.consequence) errors.consequence = "Enter the result.";
     if (!variables.routeA) errors.routeA = "Enter the first route.";
     if (!variables.routeB) errors.routeB = "Enter the second route.";
     if (variables.routeA && variables.routeB && comparableText(variables.routeA) === comparableText(variables.routeB)) {
@@ -120,15 +120,15 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
       errors.routeB = "Use two different routes.";
     }
   } else if (constructor === "ASYMPTOTE") {
-    if (!variables.measure) errors.measure = "Enter what to measure.";
+    if (!variables.measure) errors.measure = "Enter an action.";
     if (!variables.reference) errors.reference = "Enter an amount.";
   } else if (constructor === "PRECEDENCE") {
-    if (!variables.act) errors.act = "Enter an action or event.";
+    if (!variables.act) errors.act = "Enter an action.";
     if (!variables.anchor) errors.anchor = "Enter a time or event.";
   }
   const candidate = { code, scope, constructor, variables };
   const sides = deriveSides(candidate);
-  if (sides.a.length > TEXT_LIMITS.side || sides.b.length > TEXT_LIMITS.side) errors.variables = "Shorten the wager to fit both sides.";
+  if (sides.a.length > TEXT_LIMITS.side || sides.b.length > TEXT_LIMITS.side) errors.variables = `Each side can be up to ${TEXT_LIMITS.side} characters.`;
   const valid = Object.keys(errors).length === 0 && Boolean(sides.a && sides.b);
   return { valid, errors, sides, wager: valid ? { ...candidate, revision: 1, retired: false } : null };
 }

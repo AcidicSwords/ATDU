@@ -163,7 +163,7 @@ test("Rules retain both fair distributions, the chain, and convergence", async (
   const rules = source.slice(source.indexOf("function RuleSurface"), source.indexOf("const NAVIGATION"));
   assert.match(rules, /<summary>How sides are assigned<\/summary>/);
   assert.match(rules, /O and C are equally likely/);
-  assert.match(rules, /second fair toss/);
+  assert.match(rules, /second fair flip/);
   assert.equal(rules.match(/<FairDistribution/g).length, 2);
   assert.match(rules, /<summary>Simulation<\/summary>/);
   assert.match(rules, /2\/7 to 5\/7/);

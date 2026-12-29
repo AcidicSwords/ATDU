@@ -1208,11 +1208,20 @@ button.ledger-code:active { box-shadow: inset 0 2px 4px #0006; }
   font-size: .83rem;
 }
 .ledger-legend span { display: flex; align-items: center; gap: 7px; }
-.ledger-legend i { width: 13px; height: 13px; border-radius: 3px; }
+.ledger-legend i {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 1.62em;
+  height: 1.62em;
+  font: 600 .92em/1 var(--mono);
+  border-radius: 50%;
+  color: var(--metal);
+}
+.ledger-legend .legend-flip { border: 1px solid; border-radius: 4px; color: var(--muted); }
+.ledger-legend .legend-flip--c { border: 3px double; }
 .legend-side--a { background: var(--side-a); }
 .legend-side--b { background: var(--side-b); }
-.legend-channel--open { border: 1px solid; }
-.legend-channel--constrained { border: 3px double; opacity: .74; }
 .memory-panel { container-type: inline-size; padding: 22px; }
 .rule-card h2 { line-height: 1.25; letter-spacing: -.03em; }
 .memory-panel__head, .memory-panel__definitions { animation: enter .22s var(--ease); }
@@ -1302,7 +1311,6 @@ button.memory-slot:active { background: var(--metal); }
 @media (max-width: 540px) {
   .ledger-legend { font-size: .75rem; gap: 8px clamp(8px, 2.6vw, 12px); padding: 12px 8px; }
   .ledger-legend span { gap: 5px; }
-  .ledger-legend i { width: 11px; height: 11px; }
   .surface--ledger .surface-heading h1 { font-size: 1.68rem; }
   .surface--ledger .surface-heading { gap: 8px; }
   .ledger-scroll { --head: max(48px, 1.9rem); --column: max(48px, 2rem); --axis: max(51px, 2.25rem); }
@@ -1328,7 +1336,6 @@ button.memory-slot:active { background: var(--metal); }
 .fair-distribution { padding: 21px; }
 .fair-distribution__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
 .fair-distribution__head strong { display: block; margin-top: 2px; line-height: 1.32; }
-.fair-distribution__head strong span { display: inline-block; }
 .fair-distribution__head small { text-wrap: balance; }
 .fair-distribution__head small { display: block; }
 .fair-distribution__head > span { font-size: 1rem; text-align: right; font-variant-numeric: tabular-nums; }
@@ -1656,7 +1663,7 @@ p.simulation__legend { display: flex; margin: 0; align-items: center; gap: 10px;
   }
   .next-day-choice__control .is-selected:focus-visible { outline-color: Highlight; }
   .ledger-table thead .is-selected:focus-visible { outline-color: HighlightText; }
-  .legend-side--a, .legend-side--b { display: none; }
+  .ledger-legend i { color: CanvasText; }
   .binomial-bars, .simulation__track, .simulation__legend i {
     forced-color-adjust: none;
     --ink: CanvasText;

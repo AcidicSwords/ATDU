@@ -1,53 +1,61 @@
 # ATDU · Agency Through Deterministic Uncertainty
 
-ATDU is an offline web app. Each wager has two sides, A and B. When you start a day, each included wager shows either one assigned side or two sides to choose from.
+ATDU is a web app that works offline. Each wager has two sides, A and B. When you start a day, a wager shows either one assigned side or two sides to choose from.
 
 ## Using ATDU
 
-1. In **Wagers**, select **New wager**. Give it a short code, specify when it applies and choose a structure. Check both sides in the preview before saving.
-2. In **Coin**, skip a wager if it won’t apply or if either side is unavailable. Drag the coin up past the marks and release it, or tap it and select **Flip**.
-3. Select **Next** to advance through the results or **Show results** to see them all at once. **Go to Today** opens the current day.
-4. In **Today**, choose one side wherever two appear. When every wager has a side or has been skipped, **Coin** opens. You can return to **Today** to change a selection until you record the day.
-5. Starting the next day records the current one in **Ledger**. Select a cell to see the wager as it was that day. Select a column heading to see its most recent entries.
+1. In **Wagers**, select **New wager**. Enter a short code. In **Scope**, describe when the wager applies. Choose a structure, fill in the fields and check both sides in the preview.
+2. In **Coin**, include a wager only if it applies and both sides are available. Drag the coin up past the marks and release it, or tap it and select **Flip**.
+3. Select **Next** to advance one step or **Show results** to see all the results. Select **Go to Today** to open the day.
+4. In **Today**, choose a side for each wager that shows both. After your last selection, **Coin** opens. You can return to **Today** to make changes until you record the day.
+5. Starting the next day records the current one in **Ledger**. Select an entry to see the wager as it was that day. Select a column heading to see the last recorded side and the last C entry for that wager.
 
-The current day stays open until you record it, even past midnight. If you skip every wager, **Start day** opens the day without any tosses. If you retire the last wager, **Record** saves the current day without starting another.
+Days stay open past midnight. If you skip every wager, select **Start day** to begin without a flip. If you retire the last wager, **Record** saves the current day without starting another.
 
 ### Writing a wager
 
-| Structure | A | B | What to enter |
+The scope applies to both sides. Wherever a letter appears twice, it stands for the same words.
+
+| Structure | Side A | Side B | What to enter |
 | --- | --- | --- | --- |
-| Enactment | Do X | Do not do X | An activity that fits after “do” |
-| Route | X through Y | X through Z | A result and two different ways to get it |
-| Range | X at most Y | X at least Y | What to measure and the amount, including units |
-| Precedence | X before Y | X after Y | An action or event and a time or event to compare it with |
+| Enactment | Do X | Do not do X | Name the activity. The app supplies “do” on both sides. |
+| Route | X through Y | X through Z | Write the result as an instruction. Name two ways to achieve it. |
+| Range | X at most Y | X at least Y | Write the action, including any connecting word such as “for”. Give the amount and unit together. |
+| Precedence | X before Y | X after Y | Write the action, then give a time or name another event. |
 
-A letter stands for the same words on both sides. In Range, the exact amount satisfies both sides. In Precedence, simultaneous events satisfy neither.
+For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.
 
-Codes use one or two letters or digits. Each scope and each term can contain up to 72 characters. The editor normalizes Unicode and spacing. Your draft stays open while you visit other parts of the app. Cancel, close or reload to discard the draft.
+Codes use one or two letters or digits. The scope and each term can be up to 72 characters long. The editor normalizes spacing and Unicode. It flags repeated words where the fields meet the fixed wording. The examples in blank fields are never saved.
 
-Edits take effect the next time you start a day. The current day and earlier entries keep their wording. Retiring a wager keeps its code and history. Restoring it makes it available for the next day.
+You can switch structures and return to the words you entered for each one. Only the selected structure is saved. Your draft stays open while you visit other parts of the app. Cancel, close the editor or reload to discard it.
+
+Edits take effect when you start the next day. The current day and earlier entries keep their wording. Retiring a wager preserves its code and history. Restoring it makes it available for the next day.
 
 ### Skipping a wager
 
-- **Skip** before the flip leaves the wager out for that day. It gets no tosses.
-- **Skip today** is available if circumstances change after the flip. **Undo skip** restores an assigned side or lets you choose again.
-
-Skipped entries appear as **∅**. Later tosses ignore them.
+- In **Coin**, select **Skip** to leave a wager out for the day. You can switch back to **Include** until the day starts. Skipped wagers get no flips.
+- In **Today**, select **Skip today** if the wager no longer applies or either side becomes unavailable. **Undo skip** restores an assigned side or lets you choose again.
 
 ### Reading the ledger
 
-The first letter records the coin face, O or C. The second records the side, A or B. Either face can lead to either side.
+The first letter shows the flip result, O or C. The second shows the recorded side, A or B. A skipped wager appears as **∅**.
 
-| Entries | First toss | Available sides |
+| Entry | Flip | Available sides |
 | --- | --- | --- |
-| OA, OB | O · Open | Both |
-| CA, CB | C · Coin | Both for the first recorded C, then one |
+| OA or OB | O | Both |
+| CA or CB | C with no previous C entry for this wager | Both |
+| CA or CB | C with a previous C entry for this wager | One |
 
-Each included wager gets a fair first toss. Once a wager has a C entry, each later C gets a second independent toss. It selects either the last recorded side or the side from the last C entry, with equal probability even when the two are the same. The wager gets the opposite side.
+Each included wager gets its own flip. O and C are equally likely. Once a wager has a C entry, each later C uses a second fair flip to select one of two entries.
 
-**Rules** includes a simulation. If the probability of choosing A whenever both sides are available is fixed at *p*, with no skips, the long-run fraction of A is `(2 + 3p) / 7`. The simulation runs separately from saved wagers.
+- The most recent entry with a side.
+- The most recent C entry.
 
-**Export** downloads a text file with current wager definitions and a list of entries, newest first. It uses the same codes as the ledger. `r` followed by a number identifies the revision.
+The assigned side is the opposite of the selected side. The second flip takes place even when the two entries have the same side. Skipped entries have no effect on later flips.
+
+**Rules** includes a separate simulation. With no skips and a fixed probability *p* of choosing A whenever both sides are available, the long-run share of A is `(2 + 3p) / 7`.
+
+**Export** downloads a text file with the current wager definitions and the recorded days, newest first. It uses the same codes as the ledger. The number after `r` identifies the revision.
 
 ### Controls
 
@@ -57,7 +65,7 @@ Each included wager gets a fair first toss. Once a wager has a C entry, each lat
 
 ## Storage and recovery
 
-ATDU saves data on this device. Each browser profile and site origin has a separate history. Clearing site data removes it. If storage is unavailable on a first visit, a warning tells you that the tab is temporary.
+ATDU saves data on this device. Each browser profile keeps a separate history for each site origin. Clearing site data removes it. If storage is unavailable on a first visit, a warning tells you that the tab is temporary.
 
 `atdu3-state` in local storage holds the current wagers, day, ledger, pending results and skips for the next day. Each wager stores its code, scope, constructor, variables, revision and retirement status. The app derives both sides from those fields. Each day keeps a copy of the definitions it used.
 

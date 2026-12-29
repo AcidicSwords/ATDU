@@ -6,7 +6,7 @@ import {
   piTheory, prepareDay, reconciled, simulate, unresolvedCount,
 } from "../src/engine.js";
 import {
-  APP_STATE_VERSION, STORAGE_KEYS, createEmptyAppState, deriveSides, hydrateAppState, readSide,
+  APP_STATE_VERSION, STORAGE_KEYS, WAGER_STRUCTURES, createEmptyAppState, deriveSides, hydrateAppState, readSide,
   hydrateDay, hydrateLedger, hydrateNextNull, hydrateWagers, migrateLegacyState,
   normalizeAuthoredText, parseLegacySides, parseStored, sameWagerDefinition,
   snapshotDay, snapshotWager, updateWager, validateWagerDraft,
@@ -244,6 +244,16 @@ test("simulation and convergence bounds remain unchanged", () => {
   assert.throws(() => simulate(0.5, 0), /positive integer/);
 });
 
+test("the formulas in the editor and Rules use the same words as the preview", () => {
+  const variables = {
+    act: "X", consequence: "X", routeA: "Y", routeB: "Z", measure: "X", reference: "Y", anchor: "Y",
+  };
+  for (const { key, form } of WAGER_STRUCTURES) {
+    const wager = { constructor: key, variables };
+    assert.equal(form, ["A", "B"].map((side) => readSide(wager, side).text).join(" / "));
+  }
+});
+
 test("readings keep the original words and use sentence case for the operator", () => {
   const cases = [
     ["NOT", { act: "a CPR drill" }, "Do a CPR drill", "Do not do a CPR drill"],
@@ -266,7 +276,7 @@ test("export derives readings and lists newest days first", () => {
   assert.match(text, /A: Do act W1/);
   assert.match(text, /B: Do not do act W1/);
   assert.match(text, /W1 OA/);
-  assert.match(text, /∅ = Skipped/);
+  assert.match(text, /O\/C = Flip +A\/B = Side +∅ = Skipped/);
   assert.ok(text.indexOf("003") < text.indexOf("002"));
   assert.match(text, /HX ∅/);
   assert.equal(nextDayNumber(ledger, { day: 8 }), 9);
