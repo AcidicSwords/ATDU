@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-240 -150 480 300" fill="none" stroke="#dbdada" stroke-width=".8">
+  <defs>
+    <ellipse id="line" rx="86" ry="138"/>
+    <g id="cut">
+      <use xlink:href="#line"/>
+      <use xlink:href="#line" transform="rotate(4)"/>
+      <use xlink:href="#line" transform="rotate(8)"/>
+      <use xlink:href="#line" transform="rotate(12)"/>
+      <use xlink:href="#line" transform="rotate(16)"/>
+    </g>
+    <g id="plate">
+      <use xlink:href="#cut"/>
+      <use xlink:href="#cut" transform="rotate(20)"/>
+      <use xlink:href="#cut" transform="rotate(40)"/>
+    </g>
+  </defs>
+  <use xlink:href="#plate"/>
+  <use xlink:href="#plate" transform="rotate(60)"/>
+  <use xlink:href="#plate" transform="rotate(120)"/>
+  <circle r="92"/>
+  <circle r="146" stroke-dasharray="1 6"/>
+  <path d="M-236 0h70m332 0h70M-164 0l6-2 6 2-6 2zm328 0-6 2-6-2 6-2z"/>
+</svg>

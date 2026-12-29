@@ -46,12 +46,13 @@ test("canonical Wagers store variables and derive Side readings", async () => {
 
 test("v3 state owns one authoritative storage key and legacy read keys", async () => {
   const model = await readFile(modelUrl, "utf8");
-  const source = await readFile(appUrl, "utf8");
+  const storage = await readFile(new URL("../src/storage.js", import.meta.url), "utf8");
   assert.match(model, /state: "atdu3-state"/);
   assert.match(model, /legacyWagers: "atdu2-w"/);
-  assert.match(source, /hydrateAppState\(parseStored\(await storageGet\(STORAGE_KEYS\.state\)/);
-  assert.match(source, /migrateLegacyState\(\{ wagers, ledger, day, nextNull \}\)/);
-  assert.doesNotMatch(source, /storageSet\(STORAGE_KEYS\.legacy/);
+  assert.match(storage, /const key = STORAGE_KEYS\.state/);
+  assert.match(storage, /migrateLegacyState\(/);
+  assert.equal(storage.match(/localStorage\.setItem\(/g).length, 1);
+  assert.match(storage, /localStorage\.setItem\(key, saved\.raw\)/);
 });
 
 test("nightly semantics persist before theatrical state is shown", async () => {
@@ -59,15 +60,14 @@ test("nightly semantics persist before theatrical state is shown", async () => {
   const engine = await readFile(engineUrl, "utf8");
   assert.match(engine, /export function commitAndPrepareNight/);
   assert.match(engine, /pendingReveal: nextDay \? \{ day: dayNumber, closingDay:/);
-  assert.match(source, /await commitNight\(night\);\s*setEvent/);
-  assert.match(source, /await storageSet\(STORAGE_KEYS\.state, JSON\.stringify\(next\)\)/);
-  assert.match(source, /if \(!persisted\) throw/);
+  assert.match(source, /const next = await saveState\(base, change\)[\s\S]*event: reveal\(\)/);
+  assert.match(source, /return replaceState\(\(state\) => \{\s*night = commitAndPrepareNight\(state\)/);
 });
 
 test("refresh resumes at the fixed Tomorrow Ticket without rerolling", async () => {
   const source = await readFile(appUrl, "utf8");
-  assert.match(source, /const resumedEvent = pendingReveal && day && !event/);
-  assert.match(source, /initialPhase=\{resumedEvent \? "settle" : null\}/);
+  assert.match(source, /savedTicket\(first.state, "settle"\)/);
+  assert.match(source, /savedTicket\(next.state, "held"\)/);
   assert.match(source, /acknowledgeReveal\(\)/);
 });
 
@@ -76,7 +76,8 @@ test("Today is plain and final reconciliation routes automatically to Coin", asy
   const today = source.slice(source.indexOf("function TodaySurface"), source.indexOf("function NextDayPreflight"));
   assert.match(today, /you decide/i);
   assert.match(today, /Coin’s decisions are already fixed/);
-  assert.match(today, /if \(reconciled\(nextDay\)\) window\.requestAnimationFrame\(goCoin\)/);
+  assert.match(today, /saveDay\(\(bound\) =>/);
+  assert.match(source, /reconciled\(saved.state.day\)\)[\s\S]*?navigate\("coin"\)/);
   assert.doesNotMatch(today, /spin|jackpot|reward|streak/i);
 });
 
@@ -85,7 +86,10 @@ test("operational Coin language is plain while channel terms remain exact elsewh
   const event = source.slice(source.indexOf("function FlipEvent"), source.indexOf("function DayWager"));
   assert.match(event, /You decide/);
   assert.match(event, /Coin decide/);
-  assert.match(event, /MOST RECENT COIN-DECIDED SIDE/);
+  assert.match(source, /You decide the first Side for the Coin/);
+  assert.match(event, /<DayWager key=\{entry.code\} entry=\{entry\} ticket/);
+  assert.match(source, /meta=\{decision\(entry\)\}/);
+  assert.doesNotMatch(event, /coin-decided/i);
   assert.doesNotMatch(event, />Open condition|>Constrained condition|Environmental condition|>Agent</);
   const ledger = source.slice(source.indexOf("function LedgerSurface"), source.indexOf("const SIMULATION_POLICIES"));
   assert.match(ledger, /Open/);
@@ -94,10 +98,11 @@ test("operational Coin language is plain while channel terms remain exact elsewh
 
 test("each reel exposes only its two mutually exclusive stops", async () => {
   const source = await readFile(appUrl, "utf8");
-  assert.match(source, /options=\{\["YOU", "COIN"\]\}/);
-  assert.match(source, /options=\{\["MOST RECENT SIDE", "MOST RECENT COIN-DECIDED SIDE"\]\}/);
-  assert.equal(source.split('options={["YOU", "COIN"]}').length - 1, 1);
-  assert.equal(source.split('options={["MOST RECENT SIDE", "MOST RECENT COIN-DECIDED SIDE"]}').length - 1, 1);
+  assert.match(source, /const CONDITION_STOPS = \["YOU", "COIN"\]/);
+  assert.match(source, /const REFERENCE_STOPS = \["LAST SIDE", "LAST CONSTRAINED SIDE"\]/);
+  for (const stops of ["CONDITION_STOPS", "REFERENCE_STOPS"]) {
+    assert.equal(source.split(`options={${stops}}`).length - 1, 1);
+  }
 });
 
 test("neither Coin reveals its realized stop before spinning", async () => {
@@ -113,7 +118,7 @@ test("the Coin gesture remains physical, keyboard operable, guarded, and skippab
   assert.match(source, /role="slider"/);
   assert.match(source, /onPointerDown/);
   assert.match(source, /\["Enter", " "\]/);
-  assert.match(source, /flipping\.current/);
+  assert.match(source, /if \(event \|\| saving\.current\) return/);
   assert.match(source, /Show ticket/);
   assert.match(source, /prefers-reduced-motion: reduce/);
 });
@@ -138,8 +143,15 @@ test("visual depth has one meaning across Today", async () => {
 
 test("Side neutrality uses equal geometry and two non-valued accents", async () => {
   const styles = await readFile(cssUrl, "utf8");
-  assert.match(styles, /--side-a: #eba9f5/);
-  assert.match(styles, /--side-b: #5afafa/);
+  const mark = await readFile(new URL("../public/icons/mark.svg", import.meta.url), "utf8");
+  const accents = ["a", "b"].map((side) => styles.match(new RegExp("--side-" + side + ": (#[a-f0-9]{6});"))[1]);
+  for (const color of accents) assert.ok(mark.includes(color));
+  assert.notEqual(accents[0], accents[1]);
+  const luminance = accents.map((color) => color.slice(1).match(/../g)
+    .map((pair) => Number.parseInt(pair, 16) / 255)
+    .map((c) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+    .reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0));
+  assert.ok(Math.abs(luminance[0] - luminance[1]) < .002);
   assert.match(styles, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   assert.doesNotMatch(styles, /--side-a: (red|green)|--side-b: (red|green)/i);
 });

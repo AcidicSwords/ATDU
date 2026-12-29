@@ -8,7 +8,7 @@ export default defineConfig({
   reporter: "line",
   use: {
     baseURL: "http://127.0.0.1:4175/ATDU/",
-    channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
+    channel: process.env.PLAYWRIGHT_CHANNEL,
     trace: "retain-on-failure",
   },
   webServer: {

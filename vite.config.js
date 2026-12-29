@@ -19,14 +19,8 @@ export default defineConfig(() => {
       react(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: [
-          'icons/icon-192.png',
-          'icons/icon-512.png',
-          'icons/icon-192-maskable.png',
-          'icons/icon-512-maskable.png'
-        ],
         manifest: false,
-        workbox: { globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'] }
+        workbox: { globPatterns: ['**/*.{js,css,html,svg,png,ico,webp,woff2,webmanifest}'] }
       })
     ]
   }
