@@ -1,4 +1,4 @@
-import { deriveSides, snapshotWager } from "./model.js";
+import { readSide, snapshotWager } from "./model.js";
 
 // ATDU engine — pure functions, no UI.
 // Implements the canonical two-flip specification.
@@ -73,8 +73,7 @@ export function memory(ledger, code) {
   return { L, K };
 }
 
-// One wager, one step. Reference metadata is presentation-only: it exposes
-// the exact derivation without changing the transition rule or Ledger.
+// The current day stores the draw. Only the mode and side go into the ledger.
 export function flipWager(mem, toss = coin) {
   if (!mem || (mem.L !== null && !isSide(mem.L)) || (mem.K !== null && !isSide(mem.K)) || (mem.K && !mem.L)) {
     throw new TypeError("Invalid Wager memory");
@@ -315,19 +314,19 @@ export function simulate(p, steps, random = rnd) {
 
 export function exportText(wagers, ledger) {
   const lines = [];
-  lines.push("ATDU LEDGER");
+  lines.push("ATDU ledger");
+  lines.push("O = Open   C = Coin   A/B = Side   ∅ = Skipped   r = Revision");
   lines.push("");
-  lines.push("Wagers:");
+  lines.push("Wagers");
   for (const wager of wagers) {
-    const sides = deriveSides(wager);
     lines.push(
       `  ${wager.code}  ${wager.scope}  r${wager.revision || 1}${wager.retired ? "  (retired)" : ""}`,
     );
-    lines.push(`      A: ${sides.a}`);
-    lines.push(`      B: ${sides.b}`);
+    lines.push(`      A: ${readSide(wager, "A").text}`);
+    lines.push(`      B: ${readSide(wager, "B").text}`);
   }
   lines.push("");
-  lines.push("Days (newest first):");
+  lines.push("Days (newest first)");
   const codes = [...new Set([
     ...wagers.map((wager) => wager.code),
     ...ledger.flatMap((day) => Object.keys(day.entries)),
@@ -339,7 +338,7 @@ export function exportText(wagers, ledger) {
         const entry = day.entries[code];
         const revision = day.definitions?.[code]?.revision;
         const suffix = revision ? ` r${revision}` : "";
-        return entry.null === true ? `${code} null${suffix}` : `${code} ${entry.mode}:${entry.side}${suffix}`;
+        return `${code} ${notation(entry)}${suffix}`;
       });
     const date = day.date ? day.date.slice(0, 10) : "";
     lines.push(

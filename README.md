@@ -1,100 +1,85 @@
 # ATDU · Agency Through Deterministic Uncertainty
 
-ATDU is a local-first Progressive Web App for binding a finite set of binary Wagers, resolving one Day at a time, and retaining the exact result in an append-only Ledger.
+ATDU is an offline web app. Each wager has two sides, A and B. When you start a day, each included wager shows either one assigned side or two sides to choose from.
 
-## Product surfaces
+## Using ATDU
 
-Four surfaces carry the procedure.
+1. In **Wagers**, select **New wager**. Give it a short code, specify when it applies and choose a structure. Check both sides in the preview before saving.
+2. In **Coin**, skip a wager if it won’t apply or if either side is unavailable. Drag the coin up past the marks and release it, or tap it and select **Flip**.
+3. Select **Next** to advance through the results or **Show results** to see them all at once. **Go to Today** opens the current day.
+4. In **Today**, choose one side wherever two appear. When every wager has a side or has been skipped, **Coin** opens. You can return to **Today** to change a selection until you record the day.
+5. Starting the next day records the current one in **Ledger**. Select a cell to see the wager as it was that day. Select a column heading to see its most recent entries.
 
-- **Wagers** defines, revises, retires, and restores bounded Wagers.
-- **Today** reconciles the bound Day. `You decide` offers both Sides. `Coin decided` presents the fixed reading. Either can become Null if availability changes.
-- **Coin** reviews Tomorrow's availability and commits the next Day through one deliberate gesture. The result is generated and persisted before its staged reveal.
-- **Ledger** shows immutable history, newest Day first.
+The current day stays open until you record it, even past midnight. If you skip every wager, **Start day** opens the day without any tosses. If you retire the last wager, **Record** saves the current day without starting another.
 
-**Rules** is a secondary utility containing the exact distributions, memory mechanism, constructor grammar, Null behavior, and convergence simulation.
+### Writing a wager
 
-## Reading the Day
+| Structure | A | B | What to enter |
+| --- | --- | --- | --- |
+| Enactment | Do X | Do not do X | An activity that fits after “do” |
+| Route | X through Y | X through Z | A result and two different ways to get it |
+| Range | X at most Y | X at least Y | What to measure and the amount, including units |
+| Precedence | X before Y | X after Y | An action or event and a time or event to compare it with |
 
-The Side and the authority to decide it are separate. Both letters use equal controls and matched brightness. A single line marks Open and a double line marks Constrained. An outlined letter shows a reading or reference. A filled letter shows a supplied or fixed Side. A dashed frame and ∅ mean Null.
+A letter stands for the same words on both sides. In Range, the exact amount satisfies both sides. In Precedence, simultaneous events satisfy neither.
 
-Open leaves the choice to the participant. The first Constrained Side is also supplied by the participant, even after a run of Open entries. It remains Constrained. Once that Side is recorded, a Constrained result takes an independent fair toss between Last Side and Last Constrained Side, even when they agree. The Coin inverts the referenced Side.
+Codes use one or two letters or digits. Each scope and each term can contain up to 72 characters. The editor normalizes Unicode and spacing. Your draft stays open while you visit other parts of the app. Cancel, close or reload to discard the draft.
 
-Only a recorded Side changes memory. Open updates Last Side. Constrained updates both references. Revisions and retirement keep the Code and its history. A Day keeps the definition it bound.
+Edits take effect the next time you start a day. The current day and earlier entries keep their wording. Retiring a wager keeps its code and history. Restoring it makes it available for the next day.
 
-## Interactions
+### Skipping a wager
 
-- While defining a Wager, both readings update from the same terms. A draft stays in memory when you visit another surface or open Rules. Closing the editor, cancelling or reloading discards an unbound draft.
-- Today saves each resolution in order. After the last save, a short pause lets the Side settle before Coin opens. A new interaction interrupts the handoff. Returning from a blocked Flip brings the first unresolved Wager into view. Authored choices remain revisable until commitment. Retiring the last Wager leaves an already bound Day to be reconciled and recorded.
-- Lift the Coin and release past the mark. To lift without dragging, tap the Coin or the chevrons, then choose Flip or Cancel. On a keyboard, the arrow keys adjust the lift, End raises it fully and Escape lowers it. Enter or Space lifts the Coin when down and commits when armed. Leaving the page or opening Rules drops an uncommitted grip.
-- Each live toss turns the Coin and stops one reel. The first reveals the Condition. A second, when due, reveals the reference. The Day and Side match the source in the Ledger. The inversion then uses the readings bound for the new Day. The faces carry no A or B value. The motion, sound and gesture cannot affect the draw.
-- Tap or click the stage to advance, or choose Show ticket for the saved result. Reduced motion keeps the sequence and removes the moving Coin and reels.
-- In the Ledger, select a column to inspect memory. Select either reference to read its source Day. A Code retains its column and memory even in an older record with no definition. Select an entry to read its bound Scope and revision. The arrow keys move across a Day or along a Wager. From a Code heading, press Down to reach the newest entry for that Wager. Press Up from there to return to the heading. Enter opens an entry and Escape closes it.
+- **Skip** before the flip leaves the wager out for that day. It gets no tosses.
+- **Skip today** is available if circumstances change after the flip. **Undo skip** restores an assigned side or lets you choose again.
 
-## Canonical data model
+Skipped entries appear as **∅**. Later tosses ignore them.
 
-One versioned `AppStateV3` is authoritative in local storage. It contains the current Wager definitions, bound Day, append-only Ledger, Tomorrow availability declarations, and any pending reveal receipt.
+### Reading the ledger
 
-A Wager stores only:
+The first letter records the coin face, O or C. The second records the side, A or B. Either face can lead to either side.
 
-```text
-code · scope · constructor · variables · revision · retired
-```
+| Entries | First toss | Available sides |
+| --- | --- | --- |
+| OA, OB | O · Open | Both |
+| CA, CB | C · Coin | Both for the first recorded C, then one |
 
-Its two complete Side readings are derived from the constructor and shared variables wherever they are displayed. Active Days and Ledger records retain immutable definition snapshots, so later revisions or retirement never rewrite history.
+Each included wager gets a fair first toss. Once a wager has a C entry, each later C gets a second independent toss. It selects either the last recorded side or the side from the last C entry, with equal probability even when the two are the same. The wager gets the opposite side.
 
-The four constructors derive these exact pairs.
+**Rules** includes a simulation. If the probability of choosing A whenever both sides are available is fixed at *p*, with no skips, the long-run fraction of A is `(2 + 3p) / 7`. The simulation runs separately from saved wagers.
 
-- `DO X / DO NOT DO X`
-- `X THROUGH Y / X THROUGH Z`
-- `X AT MOST Y / X AT LEAST Y`
-- `X BEFORE Y / X AFTER Y`
+**Export** downloads a text file with current wager definitions and a list of entries, newest first. It uses the same codes as the ledger. `r` followed by a number identifies the revision.
 
-Validation normalizes whitespace and Unicode, enforces bounded lengths and unique codes, requires every constructor variable, rejects identical Route terms, and verifies every hydrated or migrated boundary. The participant determines the meaning of the terms.
+### Controls
 
-Existing `atdu2-*` data migrates without rewriting the old keys. Canonical definitions are converted directly. Losslessly parseable legacy Side pairs are rebound to the grammar. Unparseable active definitions remain read-only historical snapshots and must be rebound or retired before another Coin event.
+- With the coin focused, use the arrow keys to adjust its height, End to raise it fully and Escape to lower it. Enter or Space raises the coin. Press again to confirm. Opening Rules or leaving the page cancels an unfinished gesture.
+- During a flip, tap the display to advance or press Escape to show all results. Reduced motion keeps the coin still.
+- In the ledger, the arrow keys move between entries. From a column heading, press Down for its newest entry. Enter opens an entry and Escape closes it.
 
-## Commitment and recovery
+## Storage and recovery
 
-At the nightly boundary, ATDU validates and writes the reconciled Day, generated Tomorrow, definition snapshots, upcoming availability, and reveal receipt as one state transition. The reveal begins after that write. Refreshing during disclosure returns to the fixed Tomorrow Ticket.
+ATDU saves data on this device. Each browser profile and site origin has a separate history. Clearing site data removes it. If storage is unavailable on a first visit, a warning tells you that the tab is temporary.
 
-Null before Coin bypasses both tosses and is fixed for the Day. Null today suspends the comparison if availability changes later. Restoring it brings back a fixed Side or reopens an authored choice. Both kinds of Null leave memory unchanged.
+`atdu3-state` in local storage holds the current wagers, day, ledger, pending results and skips for the next day. Each wager stores its code, scope, constructor, variables, revision and retirement status. The app derives both sides from those fields. Each day keeps a copy of the definitions it used.
 
-### Multiple tabs
+The app saves the closing day and the next day together before showing the results. Reloading during a flip opens the saved results. If a save fails, the last saved version remains available. If ATDU can’t read an existing history safely, it leaves the data in place.
 
-Tabs in the same browser storage partition share one history. Each edit must match the saved revision and the exact state on which it was made. A short IndexedDB read/write transaction serializes writers. It stores only the latest revision number, so even a tab whose local storage cache is behind cannot issue another Flip for the same state. The sole record of the Wagers, Day, Ledger and pending Ticket remains `atdu3-state`.
+Tabs share a history within one storage partition. A short IndexedDB transaction serializes writes and stores the latest revision number. Before drawing or saving, each tab checks the revision and the exact state it last read. A conflicting action stops and the tab refreshes. Only the tab that started the flip shows the animation. Other tabs can open the saved results. If another tab changes a wager being edited, the draft stays readable but can’t overwrite the newer version.
 
-A conflicting action stops before drawing. Tabs refresh on changes and when returning to the page. An incoming Ticket stays covered until requested or acknowledged. Only the tab that made the Flip plays the toss. An unrelated update leaves a draft in place. Revising or retiring the same Wager elsewhere keeps the draft readable and blocks binding it over the new definition.
+Older `atdu2-*` keys remain intact during migration. If an older pair of sides can’t be converted to the four structures without losing text, the app preserves the wording. Edit or retire that wager before the next flip. When upgrading from a version without tab coordination, reload other open copies once.
 
-When upgrading from a build without this guard, refresh any other open copies once. Browser profiles, devices and separate origins have independent histories.
+## Development
 
-## Run and verify
+Use Node.js 24 and npm.
 
-```bash
-npm install
+```sh
+npm ci
 npm run dev
 ```
 
-Run the full production check with the following command.
+`npm run check` runs ESLint, the unit and contract tests, and the production PWA build. For browser tests, run `npx playwright install chromium` followed by `npm run test:e2e`. Set `PLAYWRIGHT_CHANNEL=msedge` to use an installed copy of Edge.
 
-```bash
-npm run check
-```
+Use `npm run dev:host` or `npm run preview:host` to test from another device on the same network.
 
-This runs ESLint, the unit and contract suite, and the production PWA build. For browser coverage, install Playwright’s Chromium with `npx playwright install chromium` and run `npm run test:e2e`. Use `PLAYWRIGHT_CHANNEL=msedge` to run against an installed Edge instead.
+The GitHub Pages workflow builds and deploys `dist/` on pushes to `main` and manual runs. Set `VITE_BASE_PATH` to `/ATDU/` for repository Pages or `/` for a custom domain.
 
-The `workbox-build@7.4.1` override selects a patched `glob` for build-time file discovery. Check the generated precache when updating Workbox. Each install icon is already covered by the PNG pattern.
-
-Use `npm run dev:host` or `npm run preview:host` to expose the app to another device on the same network.
-
-## GitHub Pages
-
-The workflow at `.github/workflows/pages.yml` builds `dist/` and deploys it when explicitly run by the repository's configured trigger. Set `VITE_BASE_PATH=/` for a custom domain or `/ATDU/` for repository Pages.
-
-## Local data
-
-- State is stored in the current browser profile and device.
-- Clearing site data resets that local state.
-- If a save is refused or tabs cannot coordinate, existing history remains readable. The attempted edit stays uncommitted. A saved Ticket remains available until acknowledgement succeeds. If saved data cannot be read without discarding records or reopening a choice, ATDU leaves the stored bytes alone.
-- When storage is unavailable on a first visit, a warning identifies a temporary tab. Its changes disappear on reload or close and never replace a saved history.
-
-Hanken Grotesk and Newsreader are bundled for offline use. Their SIL Open Font Licenses are in `public/fonts/`.
+The `workbox-build@7.4.1` override selects a patched version of `glob`. Check the generated precache after updating Workbox. The PNG pattern includes the install icons. Hanken Grotesk and Newsreader are bundled for offline use. Their SIL Open Font Licenses are in `public/fonts/`.

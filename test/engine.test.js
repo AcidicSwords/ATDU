@@ -6,7 +6,7 @@ import {
   piTheory, prepareDay, reconciled, simulate, unresolvedCount,
 } from "../src/engine.js";
 import {
-  APP_STATE_VERSION, STORAGE_KEYS, createEmptyAppState, deriveSides, hydrateAppState,
+  APP_STATE_VERSION, STORAGE_KEYS, createEmptyAppState, deriveSides, hydrateAppState, readSide,
   hydrateDay, hydrateLedger, hydrateNextNull, hydrateWagers, migrateLegacyState,
   normalizeAuthoredText, parseLegacySides, parseStored, sameWagerDefinition,
   snapshotDay, snapshotWager, updateWager, validateWagerDraft,
@@ -119,7 +119,7 @@ test("canonical validation normalizes identity and rejects an invalid contrast",
   assert.equal("b" in route.wager, false);
   const invalid = validateWagerDraft({ ...route.wager, code: "R2", variables: { consequence: "x", routeA: "same", routeB: " SAME " } });
   assert.equal(invalid.valid, false);
-  assert.match(invalid.errors.routeA, /distinct routes/);
+  assert.match(invalid.errors.routeA, /two different routes/);
   assert.equal(normalizeAuthoredText(" x\u0000  y "), "x y");
 });
 
@@ -244,11 +244,31 @@ test("simulation and convergence bounds remain unchanged", () => {
   assert.throws(() => simulate(0.5, 0), /positive integer/);
 });
 
+test("readings keep the original words and use sentence case for the operator", () => {
+  const cases = [
+    ["NOT", { act: "a CPR drill" }, "Do a CPR drill", "Do not do a CPR drill"],
+    ["BIFURCATION", { consequence: "Send the PDF", routeA: "Alex", routeB: "the office" }, "Send the PDF through Alex", "Send the PDF through the office"],
+    ["ASYMPTOTE", { measure: "Wait", reference: "an hour" }, "Wait at most an hour", "Wait at least an hour"],
+    ["PRECEDENCE", { act: "Set up", anchor: "10 AM" }, "Set up before 10 AM", "Set up after 10 AM"],
+  ];
+  for (const [constructor, variables, a, b] of cases) {
+    const wager = { constructor, variables };
+    assert.equal(readSide(wager, "A").text, a);
+    assert.equal(readSide(wager, "B").text, b);
+  }
+  const legacy = { legacySides: { A: "LEAVE AS IS", B: "Mixed Case" } };
+  assert.deepEqual(readSide(legacy, "A"), { text: "LEAVE AS IS" });
+  assert.deepEqual(readSide(legacy, "B"), { text: "Mixed Case" });
+});
+
 test("export derives readings and lists newest days first", () => {
   const text = exportText([makeWager("W1")], [...ledger, { day: 3, date: "", entries: { W1: { mode: "O", side: "A" }, HX: { null: true } } }]);
-  assert.match(text, /A: DO act W1/);
+  assert.match(text, /A: Do act W1/);
+  assert.match(text, /B: Do not do act W1/);
+  assert.match(text, /W1 OA/);
+  assert.match(text, /∅ = Skipped/);
   assert.ok(text.indexOf("003") < text.indexOf("002"));
-  assert.match(text, /HX null/);
+  assert.match(text, /HX ∅/);
   assert.equal(nextDayNumber(ledger, { day: 8 }), 9);
   assert.deepEqual(parseStored("broken", []), []);
 });

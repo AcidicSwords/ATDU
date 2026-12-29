@@ -1,7 +1,7 @@
 {
   "name": "ATDU · Agency Through Deterministic Uncertainty",
   "short_name": "ATDU",
-  "description": "Wager · Coin · Ledger",
+  "description": "Create wagers, flip the coin and review past results.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

@@ -1,9 +1,6 @@
-// The toss and reel share a clock. Advancing skips to the same braking point.
 export const BRAKE_AT = 0.64;
-export const CONDITION_MS = 1800;
-export const REFERENCE_MS = 1500;
+export const FLIP_MS = 1580;
 export const LAND_MS = 300;
-export const reelPasses = (duration) => 2 * Math.max(1, Math.round(duration / 420));
 
 // Short, inharmonic impacts. Each material is synthesized once, then replayed
 // at contact. No Side, Wager or result enters the audio path.
@@ -67,8 +64,8 @@ function engage(context) {
       ticks = context.createGain();
       ticks.connect(context.destination);
       if (!braking) play(rim, 0.23, 0, 1.18, ticks);
-      // The strip eases out quadratically. Schedule its teeth at the same rate.
-      const count = reelPasses(duration);
+      // Space the ticks further apart as the coin slows.
+      const count = 2 * Math.max(1, Math.round(duration / 420));
       for (let i = 1; i < count; i++) {
         const t = 1 - Math.sqrt(1 - i / count);
         if ((t >= BRAKE_AT) !== braking) continue;
@@ -82,14 +79,6 @@ function engage(context) {
       play(rim, 0.37);
       // The first rebound returns halfway through the landing.
       play(rim, 0.15, duration / 2000, 0.92);
-    },
-    invert(delay) {
-      if (delay) play(pawl, 0.2, 0, 0.79);
-      play(pawl, 0.24, delay / 1000, 1.03);
-    },
-    lock() {
-      play(seat, 0.3);
-      play(pawl, 0.21, 0.013, 0.74);
     },
     print() {
       for (let i = 0; i < 5; i++) play(pawl, 0.12, i * 0.043, 0.69 + (i % 2) * 0.08);
