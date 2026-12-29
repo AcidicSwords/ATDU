@@ -1,0 +1,206 @@
+/* Only the Coin leaves the flat plane of the table. */
+.physical-coin {
+  display: block;
+  position: relative;
+  width: var(--diameter, 152px);
+  aspect-ratio: 1;
+  color: transparent;
+  pointer-events: none;
+  --rise: 0;
+  --face: .94;
+}
+.physical-coin canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: saturate(.35);
+  will-change: transform;
+  transform: translateY(calc(-55% * var(--rise))) scale(calc(1 + .11 * var(--rise)));
+}
+.physical-coin::before {
+  position: absolute;
+  content: "";
+  inset: 6% 2% -4%;
+  border-radius: 50%;
+  background: #040506;
+  box-shadow: 0 7px 13px #030405a6, 0 12px 29px #020304c4;
+  opacity: calc(.77 - .48 * var(--rise));
+  will-change: transform, opacity;
+  transform: translateY(calc(5% * var(--lift, 0)))
+    scale(calc(1 - .14 * var(--rise)), calc((.18 + .81 * var(--face)) * (1 - .49 * var(--rise))));
+}
+.field-figure .physical-coin { --diameter: 35%; }
+
+/* The open field above the Coin is also its path. The two cuts at its
+   edges mark the actual release threshold for this viewport. */
+.flip-control {
+  position: sticky;
+  backface-visibility: hidden;
+  top: calc(var(--bar) + env(safe-area-inset-top) + 22px);
+  border-radius: var(--radius);
+  border: 1px solid var(--trim);
+  background:
+    radial-gradient(82% 58% at 50% 57%, #3d4046, #1e2023 66%, transparent),
+    linear-gradient(150deg, #26282b, #191a1c 73%);
+  box-shadow: inset 0 1px #ffffff17, 0 16px 40px #0003;
+  padding: clamp(20px, 3.8svh, 36px) 18px 22px;
+  text-align: center;
+  container-type: inline-size;
+}
+.flip-control p { font-size: .96rem; text-wrap: pretty; }
+.coin-toss {
+  --diameter: clamp(138px, 20svh, 170px);
+  --run: clamp(100px, 16svh, 142px);
+  margin-top: 14px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.coin-toss__rail, .coin-flight {
+  position: relative;
+  isolation: isolate;
+}
+/* The same engraved field at rest and in flight. Centre it on the seat,
+   independently of the length of the lift or the label underneath. */
+.coin-toss__rail::after, .coin-flight::before {
+  position: absolute;
+  content: "";
+  width: min(100cqi, var(--diameter) * 2.45);
+  height: calc(var(--diameter) * 1.72);
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  bottom: calc(-.36 * var(--diameter));
+  z-index: -1;
+  pointer-events: none;
+  opacity: .23;
+  background: url("./lathe.svg") center / 100% auto no-repeat;
+}
+.coin-flight::before {
+  width: min(100%, var(--diameter) * 2.45);
+  bottom: calc(var(--gap) - .36 * var(--diameter));
+  opacity: .19;
+  mask-image: linear-gradient(#000 78%, transparent);
+}
+.coin-toss__rail {
+  height: calc(var(--diameter) + var(--run));
+  width: var(--diameter);
+  margin-inline: auto;
+}
+.coin-toss__rail::before {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  inset: auto -6% calc(var(--diameter) * -.06);
+  transition: border-color .25s, box-shadow .25s;
+  border: 1px solid var(--metal);
+  box-shadow: 0 1px #f1f0ed33, inset 0 4px 16px #070708bd;
+  background: var(--metal);
+}
+.coin-toss__scale {
+  position: absolute;
+  inset: calc(var(--diameter) / 2) -18%;
+  background:
+    linear-gradient(var(--edge) 0 0) 0 100% / 7px 1px no-repeat,
+    linear-gradient(var(--edge) 0 0) 100% 100% / 7px 1px no-repeat;
+}
+.coin-toss__scale::before, .coin-toss__scale::after {
+  position: absolute;
+  content: "";
+  bottom: calc(100% * var(--threshold));
+  width: 18%;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent), #d4d3d215);
+  transition: background .15s, box-shadow .15s;
+}
+.coin-toss__scale::before { left: 0; }
+.coin-toss__scale::after { right: 0; transform: rotateY(180deg); }
+.coin-toss__lift {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  left: calc(50% - 28px);
+  top: 4px;
+  width: 56px;
+  height: 56px;
+  font-size: 1.42rem;
+  color: var(--accent);
+  border-radius: 50%;
+}
+.coin-toss__lift::after {
+  content: "";
+  position: absolute;
+  top: calc(50% + 22px);
+  height: calc(var(--diameter) / 2 - 22px + var(--run) * (1 - var(--threshold)) - 40px);
+  border-left: 1px dashed #adadac80;
+}
+.coin-toss__lift:enabled:hover { background: #f2f2ef12; }
+.coin-toss__lift:enabled .icon { animation: lift-cue 1.1s var(--ease) 2; }
+.coin-toss__lift:disabled { opacity: .42; }
+.coin-toss__token {
+  position: absolute;
+  bottom: 0;
+  width: var(--diameter);
+  height: var(--diameter);
+  border-radius: 50%;
+  cursor: grab;
+  transform: translate3d(0, calc(-1 * var(--run) * var(--lift)), 0);
+  will-change: transform;
+  transition: transform .38s cubic-bezier(.34,.12,.22,1.12);
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.is-dragging .coin-toss__token { cursor: grabbing; transition: none; }
+.coin-toss[inert] .coin-toss__token { transition: none; }
+/* Keep the engraving on the pixel grid once a lift has stopped. */
+@supports (height: round(1px, 1px)) {
+  .coin-toss:not(.is-dragging) .coin-toss__token {
+    transform: translate3d(0, round(nearest, -1 * var(--run) * var(--lift), 1px), 0);
+  }
+}
+.coin-toss.is-disabled {
+  --run: 0px;
+  opacity: .62;
+  margin-block: calc(var(--diameter) * .4);
+}
+.is-disabled :is(.coin-toss__scale, .coin-toss__lift, .coin-toss__label) { display: none; }
+.is-armed:not(.is-dragging) .coin-toss__token, .is-disabled .coin-toss__token { cursor: default; touch-action: auto; }
+.is-armed .coin-toss__scale::before, .is-armed .coin-toss__scale::after {
+  background: var(--ink);
+  box-shadow: 0 0 9px #e0dfdb91;
+}
+.is-armed .coin-toss__rail::before { border-color: #e0dfdb91; }
+.coin-toss__label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  scroll-margin-block-end: 12px;
+  min-height: 48px;
+  gap: 12px;
+  /* Reserve the full engraved rim, even with both buttons showing. */
+  margin-top: calc(var(--diameter) * .25 + 4px);
+  font-weight: 570;
+  font-size: 1.1rem;
+  letter-spacing: -.02em;
+}
+.is-armed .coin-toss__label { color: var(--accent); }
+@keyframes lift-cue {
+  0%, 100% { transform: translateY(0); }
+  55% { transform: translateY(-5px); }
+}
+@media (max-width: 860px) {
+  .flip-control { position: static; border-radius: var(--radius); padding: 18px 12px 10px; }
+  .flip-control p { font-size: .875rem; }
+  .coin-toss { --diameter: clamp(112px, 16svh, 144px); --run: clamp(78px, 10svh, 102px); margin-top: 4px; }
+  .coin-toss__label { font-size: 1rem; }
+}
+
+@media (max-height: 500px) {
+  .flip-control { position: static; padding-block: 8px 10px; }
+  .coin-toss { --diameter: 82px; --run: 78px; margin-top: 6px; }
+  .coin-toss__lift { top: -7px; }
+  .coin-flight::before { bottom: calc(4px - .36 * var(--diameter)); }
+}
+@media (width > 700px) and (360px <= height <= 500px) {
+  .flip-control { position: sticky; top: calc(var(--bar) + env(safe-area-inset-top) + 10px); }
+}
