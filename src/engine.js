@@ -169,13 +169,20 @@ export function prepareDay(codes, ledger, nullCodes = [], toss = coin) {
   return wagers;
 }
 
-// Face and side stay independent, including the first tails.
-export function coinFace(mode) {
-  return mode === "O" ? "Heads" : "Tails";
+// The contour records the first toss, including the first C. A is
+// above B in the readings, so it occupies the upper half of either mark.
+export function markShape(entry) {
+  if (entry.null) return "void";
+  return entry.mode === "O" ? "circle" : "square";
 }
 
+const marks = {
+  circle: { A: "◓", B: "◒" },
+  square: { A: "⬒", B: "⬓" },
+};
+
 export function notation(entry) {
-  return entry.null ? "∅" : coinFace(entry.mode)[0] + entry.side;
+  return entry.null ? "∅" : marks[markShape(entry)][entry.side];
 }
 
 export function commitDay(day, ledger) {
@@ -300,7 +307,8 @@ export function simulate(p, steps, random = rnd) {
 
 export function exportText(wagers, ledger) {
   const days = [...ledger].sort((left, right) => right.day - left.day);
-  const lines = ["ATDU ledger", "H = Heads   T = Tails   A/B = Side   ∅ = Void   r = Revision"];
+  const lines = ["ATDU ledger",
+    `${marks.circle.A} ${marks.square.A} = A   ${marks.circle.B} ${marks.square.B} = B   ∅ = Void   r = Revision`];
   const seen = new Set();
   function describe(wager) {
     seen.add(`${wager.code}:${wager.revision}`);

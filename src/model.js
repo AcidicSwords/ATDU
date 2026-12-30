@@ -28,9 +28,9 @@ function inlineVerb(phrase, instruction = false) {
 
 // X is always a verb phrase. Its saved field identifies the wording so
 // an earlier instruction or a route through Y keeps its original reading.
-const route = ["BIFURCATION", "Route", "consequence", "Enter the hall",
-  ["routeA", "First route", "the east door", "Enter the first route."],
-  ["routeB", "Second route", "the west door", "Enter the second route."],
+const route = ["BIFURCATION", "Method", "consequence", "Send the file",
+  ["routeA", "Method A", "email", "Enter method A."],
+  ["routeB", "Method B", "the portal", "Enter method B."],
 ];
 
 const forms = [
@@ -183,7 +183,7 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
     if (!variables[name]) errors[name] = required;
   }
   if (variables.routeA && variables.routeB && variables.routeA.toLowerCase() === variables.routeB.toLowerCase()) {
-    errors.routeA = "Use two different routes.";
+    errors.routeA = "Use two different methods.";
     errors.routeB = errors.routeA;
   }
   const candidate = { code, scope, constructor, variables };

@@ -44,7 +44,7 @@ test("inversion is binary, symmetric, and closed", () => {
 });
 
 test("Ledger entries retain only channel and Side", () => {
-  for (const [mode, side, expected] of [["O", "A", "HA"], ["O", "B", "HB"], ["C", "A", "TA"], ["C", "B", "TB"]]) {
+  for (const [mode, side, expected] of [["O", "A", "◓"], ["O", "B", "◒"], ["C", "A", "⬒"], ["C", "B", "⬓"]]) {
     const entry = entryFromWager({ mode, side, nulled: false });
     assert.deepEqual(entry, { mode, side });
     assert.equal(notation(entry), expected);
@@ -173,7 +173,7 @@ test("canonical validation normalizes identity and rejects an invalid contrast",
   assert.equal("b" in route.wager, false);
   const invalid = validateWagerDraft({ ...route.wager, code: "R2", variables: { consequence: "x", routeA: "same", routeB: " SAME " } });
   assert.equal(invalid.valid, false);
-  assert.match(invalid.errors.routeA, /two different routes/);
+  assert.match(invalid.errors.routeA, /two different methods/);
   assert.equal(normalizeAuthoredText(" x\u0000  y "), "x y");
 });
 
@@ -362,8 +362,8 @@ test("export derives readings and lists newest days first", () => {
   const text = exportText([makeWager("W1")], [...ledger, { day: 3, date: "", entries: { W1: { mode: "O", side: "A" }, HX: { null: true } } }]);
   assert.match(text, /A: Do act W1/);
   assert.match(text, /B: Do not do act W1/);
-  assert.match(text, /W1 HA/);
-  assert.match(text, /H = Heads +T = Tails +A\/B = Side +∅ = Void/);
+  assert.match(text, /W1 ◓/);
+  assert.match(text, /◓ ⬒ = A +◒ ⬓ = B +∅ = Void/);
   assert.ok(text.indexOf("003") < text.indexOf("002"));
   assert.match(text, /HX ∅/);
   assert.equal(nextDayNumber(ledger, { day: 8 }), 9);
@@ -380,6 +380,6 @@ test("a ledger export includes each recorded revision once and leaves unknown wo
   const text = exportText([current], [record(1), record(2, first), record(3, first), record(4, current)]);
   assert.equal(text.match(/B: I will not draw the route/g).length, 1);
   assert.equal(text.match(/B: Do not check the map/g).length, 1);
-  assert.match(text, /004 +M HB r2\n +003 +M HB r1\n +002 +M HB r1\n +001 +M HB\n/);
+  assert.match(text, /004 +M ◒ r2\n +003 +M ◒ r1\n +002 +M ◒ r1\n +001 +M ◒\n/);
   assert.doesNotMatch(exportText([current], [record(4, current)]), /Earlier revisions/);
 });

@@ -96,7 +96,7 @@ test("a toss shows both sides until it lands", async () => {
   const source = await readFile(appUrl, "utf8");
   const reveal = source.slice(source.indexOf("function FlipEvent"), source.indexOf("function LedgerTape"));
   assert.match(reveal, /landed && !canChoose\(current\)\s*\? <FixedSide/);
-  assert.match(reveal, /landed && <strong className="flip-face">\{coinFace\(current.mode\)\}/);
+  assert.match(reveal, /data-shape=\{landed \? markShape\(current\) : undefined\}/);
   assert.match(reveal, /<WagerGeometry wager=\{wager\}/);
   assert.match(reveal, /landed \|\| \(turning && !reducedMotion\) \? Number\(current.mode === "C"\) : startFace/);
 });
@@ -174,20 +174,22 @@ test("long content and twenty-item surfaces use bounded responsive grids", async
   assert.match(styles, /@media \(max-width: 700px\)[\s\S]*?\.day-board--plain[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/);
 });
 
-test("Ledger stays newest-first and preserves compact codes", async () => {
+test("Ledger stays newest-first and shares the recorded marks with the day", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /\[\.\.\.ledger\]\.sort\(\(left, right\) => right\.day - left\.day\)/);
-  assert.match(source, /notation\(entry\)/);
-  assert.match(source, /Last side on tails/);
+  assert.match(source, /<LedgerMark entry=\{day.entries\[code\]\}/);
+  assert.match(source, /data-shape=\{markShape\(entry\)\} data-side=\{entry.side\}/);
+  assert.doesNotMatch(source, /MemorySlot|Last side on tails|flip-face/);
 });
 
-test("Rules retain both fair distributions, the chain, and convergence", async () => {
+test("Rules explain the first square and keep the simulation separate", async () => {
   const source = await readFile(appUrl, "utf8");
   const rules = source.slice(source.indexOf("function RuleSurface"), source.indexOf("const NAVIGATION"));
   assert.match(rules, /<summary>How the flip works<\/summary>/);
-  assert.match(rules, /Heads and tails are equally likely/);
-  assert.match(rules, /second fair flip/);
-  assert.equal(rules.match(/<FairDistribution/g).length, 2);
+  assert.match(rules, /equal chance of a circle or a square/);
+  assert.match(rules, /first square for each wager shows both sides/);
+  assert.doesNotMatch(rules, /second flip|last side|invert|\bheads\b|\btails\b/i);
+  assert.equal(rules.match(/<FairDistribution/g).length, 1);
   assert.match(rules, /<summary>Simulation<\/summary>/);
   assert.match(rules, /2\/7 to 5\/7/);
   assert.doesNotMatch(rules, /success rate|adherence|winning Side|streak|recommendation/i);

@@ -1,10 +1,8 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  coinFace,
+  markShape,
   commitAndPrepareNight,
   exportText,
-  memory,
-  notation,
   nextDayNumber,
   PI_MAX,
   PI_MIN,
@@ -41,10 +39,10 @@ function motionReduced() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function haptic(pattern) {
+function haptic(duration) {
   if (!canVibrate || navigator.userActivation?.hasBeenActive === false) return;
   try {
-    navigator.vibrate(pattern);
+    navigator.vibrate(duration);
   } catch {
     // Haptics are optional.
   }
@@ -83,14 +81,23 @@ function Reading({ wager, side }) {
   if (!text || !symbol) return text;
   const opening = lead && <span className="reading-lead">{lead}</span>;
   const link = operator && <span className="operator">{operator}</span>;
+  const term = <span data-term={symbol}>{right}</span>;
+  if (left) {
+    // Prefer a line break between the action and its qualifier. Long
+    // phrases still wrap within the space available to the reading.
+    return (
+      <>
+        <span className="reading-part">{opening}{lead && " "}<span data-term="X">{left}</span></span>{" "}
+        <span className="reading-part">{link} {term}</span>
+      </>
+    );
+  }
   return (
     <>
-      {left ? (
-        <>{opening}{lead && " "}<span data-term="X">{left}</span>{" "}{link}{" "}</>
-      ) : (lead || operator) && (
+      {(lead || operator) && (
         <><span className="reading-start">{opening}{lead && operator && " "}{link}</span>{" "}</>
       )}
-      <span data-term={symbol}>{right}</span>
+      {term}
     </>
   );
 }
@@ -139,13 +146,31 @@ function SideContent({ wager, side }) {
   );
 }
 
-function LedgerMark({ entry }) {
-  if (entry.null) return <b className="ledger-mark ledger-mark--void">∅</b>;
-  const [face, side] = notation(entry);
+function markLabel(entry) {
+  if (entry.null) return "Void";
+  return `Side ${entry.side} · ${markShape(entry) === "circle" ? "Circle" : "Square"}`;
+}
+
+function LedgerMark({ entry, decorative = false }) {
   return (
-    <b className="ledger-mark">
-      {face}<i className={side === "A" ? "ink-a" : "ink-b"}>{side}</i>
-    </b>
+    <i className="ledger-mark" data-shape={markShape(entry)} data-side={entry.side}
+      role={decorative ? undefined : "img"} aria-hidden={decorative || undefined}
+      aria-label={decorative ? undefined : markLabel(entry)} />
+  );
+}
+
+function LedgerKey() {
+  return (
+    <div className="ledger-legend" role="group" aria-label="Ledger key">
+      {["A", "B"].map((side) => (
+        <span key={side}>
+          <LedgerMark decorative entry={{ mode: "O", side }} />
+          <LedgerMark decorative entry={{ mode: "C", side }} />
+          {side}
+        </span>
+      ))}
+      <span><LedgerMark decorative entry={{ null: true }} />Void</span>
+    </div>
   );
 }
 
@@ -299,7 +324,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
       return;
     }
     if (unchanged || stale) return;
-    haptic([16, 28]);
+    haptic(12);
     onPlace(validation.wager);
     // Firefox can leave this promise pending while a permission prompt is open.
     // Ask on the first bind, independently of the local write and rendering.
@@ -683,8 +708,8 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results = [], sound,
       case "error": sound?.stopTicks(); return;
       // A saved draw (or a day with no flips) needs no presentation.
       case "resume": resume(); return;
-      case "record": haptic(18); sound?.print(); break;
-      case "load": haptic(8); sound?.load(); break;
+      case "record": sound?.print(); break;
+      case "load": sound?.load(); break;
       case "spin":
       case "brake":
         if (!reducedMotion) sound?.spin(flight, phase === "brake");
@@ -763,9 +788,8 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results = [], sound,
             <WagerIdentity wager={wager} meta={`${index + 1} / ${results.length}`} className="loaded-wager" />
             <div className="coin-flight">
               {token}
-              {landed && <strong className="flip-face">{coinFace(current.mode)}</strong>}
             </div>
-            <div className="flip-readings">
+            <div className="flip-readings" data-shape={landed ? markShape(current) : undefined}>
               {landed && !canChoose(current)
                 ? <FixedSide wager={wager} side={current.side} />
                 : <WagerGeometry wager={wager} />}
@@ -828,10 +852,11 @@ function DayWager({ entry, onSide, onNull }) {
   return (
     <article
       className={nulled ? "day-wager day-wager--null" : "day-wager"}
+      data-shape={nulled ? undefined : markShape(entry)}
       aria-label={`${code} · ${wager.scope}`}
       tabIndex={!nulled && !side ? -1 : undefined}
     >
-      <WagerIdentity wager={wager} meta={!nulled && coinFace(entry.mode)} className="day-wager__head" />
+      <WagerIdentity wager={wager} meta={false} className="day-wager__head" />
       {reading}
       {!predeclared && (
         <div className="day-wager__actions">
@@ -1273,39 +1298,10 @@ function followEntry(event) {
   }
 }
 
-// Both links open the original entry, including its wording at the time.
-function MemorySlot({ ledger, code, reference, side, setReading }) {
-  const last = reference === "L";
-  const label = last ? "Last side" : "Last side on tails";
-  const record = side && ledger.findLast(({ entries }) =>
-    entries[code]?.side === side && (last || entries[code].mode === "C")
-  );
-  if (!record) return (
-    <div className="memory-slot">
-      <span>{label}</span>
-      <span className="memory-slot__empty">None yet</span>
-    </div>
-  );
-  const tone = `memory-slot--${side.toLowerCase()}`;
-  const source = (
-    <>
-      <span className="memory-slot__day">Day&nbsp;{record.day}</span>
-      <span className="memory-slot__side"><i className="side-marker">{side}</i></span>
-    </>
-  );
-  return (
-    <button className={`memory-slot ${tone}`} aria-haspopup="dialog" onClick={() => setReading({ record, code })}>
-      <span>{label}</span>
-      {source}
-    </button>
-  );
-}
-
 function LedgerReading({ record, code, onClose }) {
   const { day, entries, definitions } = record;
   const entry = entries[code];
   const definition = definitions?.[code];
-  const result = entry.null ? "Void" : coinFace(entry.mode);
   const dialog = useRef(null);
   useLayoutEffect(() => {
     const reading = dialog.current;
@@ -1321,18 +1317,21 @@ function LedgerReading({ record, code, onClose }) {
 
   return (
     <dialog
-      className="app-dialog ledger-reading" ref={dialog} aria-labelledby="record-heading"
+      className="app-dialog ledger-reading" data-shape={markShape(entry)} ref={dialog} aria-labelledby="record-heading"
       onCancel={(event) => { event.preventDefault(); close(); }}
       onClick={(event) => { if (event.target === dialog.current) close(); }}
     >
       <div>
         <div className="panel-heading">
-          <h2 id="record-heading" tabIndex={-1}>Day {day} · {definition ? result : code}</h2>
+          <h2 id="record-heading" tabIndex={-1}>
+            <LedgerMark entry={entry} decorative={entry.null} />
+            Day {day}{entry.null && " · Void"}
+          </h2>
           <button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" /></button>
         </div>
         {definition && <WagerIdentity wager={definition} meta={`Revision ${definition.revision}`} />}
         {definition && !entry.null && <SideDefinition wager={definition} side={entry.side} />}
-        {!definition && <p>{result}{!entry.null && ` · Side ${entry.side}`}</p>}
+        {!definition && <p>{code}{!entry.null && ` · Side ${entry.side}`}</p>}
       </div>
     </dialog>
   );
@@ -1379,22 +1378,21 @@ const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setRe
           {wagerColumns.map((wager) => {
             const entry = record.entries[wager.code];
             const definition = record.definitions?.[wager.code];
-            const result = entry && !entry.null ? `${coinFace(entry.mode)} · Side ${entry.side}` : "Void";
             const detail = definition && entry && !entry.null
-              ? `${result} · ${readSide(definition, entry.side).text} · Revision ${definition.revision}`
-              : result;
+              ? `${readSide(definition, entry.side).text} · Revision ${definition.revision}`
+              : undefined;
             return (
               <td key={wager.code}>
                 {entry && (
                   <button
                     className="ledger-code"
                     tabIndex={-1}
-                    aria-label={`${notation(entry)} · Day ${record.day} · ${wager.code}`}
+                    aria-label={`Day ${record.day} · ${wager.code} · ${markLabel(entry)}`}
                     aria-haspopup="dialog"
                     title={detail}
                     onClick={() => setReading({ record, code: wager.code })}
                   >
-                    <LedgerMark entry={entry} />
+                    <LedgerMark entry={entry} decorative />
                   </button>
                 )}
               </td>
@@ -1426,15 +1424,14 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
 
   const selectedWager =
     wagerColumns.find((wager) => wager.code === selected) || wagerColumns[0] || null;
-  const selectedMemory = selectedWager ? memory(ledger, selectedWager.code) : null;
 
-  function showMemory(event, code) {
+  function showColumn(event, code) {
     setSelected(code);
     // Anchor a short phone to the column headings if the pair is below
     // the dock. A keyboard user keeps their place on the selected button.
     if (event.detail && window.matchMedia("(max-width: 860px)").matches) {
       window.requestAnimationFrame(() => {
-        const pair = document.querySelector(".memory-pair");
+        const pair = document.querySelector(".memory-panel");
         const dock = document.querySelector(".primary-nav").getBoundingClientRect();
         if (pair && dock.top > window.innerHeight / 2 && pair.getBoundingClientRect().bottom > dock.top) {
           document.querySelector(".ledger-machine")?.scrollIntoView({
@@ -1492,7 +1489,7 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
                     <th key={wager.code} scope="col">
                       <button
                         className={selectedWager?.code === wager.code ? "is-selected" : ""}
-                        onClick={(event) => showMemory(event, wager.code)}
+                        onClick={(event) => showColumn(event, wager.code)}
                         title={wager.scope}
                         aria-pressed={selectedWager?.code === wager.code}
                         aria-controls="wager-memory"
@@ -1506,22 +1503,12 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
               <LedgerRows displayLedger={displayLedger} wagerColumns={wagerColumns} setReading={openEntry} />
             </table>
           </div>
-          <div className="ledger-legend" role="group" aria-label="Ledger key">
-            <span><i>H</i> Heads</span>
-            <span><i>T</i> Tails</span>
-            <span><i>∅</i> Void</span>
-          </div>
+          <LedgerKey />
         </div>
 
-        {selectedWager && selectedMemory ? (
+        {selectedWager ? (
           <div className="memory-panel" id="wager-memory" aria-live="polite" aria-atomic="true">
             <WagerIdentity key={selectedWager.code} wager={selectedWager} className="memory-panel__head" />
-            <div className="memory-pair">
-              {["L", "K"].map((key) => (
-                <MemorySlot key={key} ledger={ledger} code={selectedWager.code}
-                  reference={key} side={selectedMemory[key]} setReading={setReading} />
-              ))}
-            </div>
             {selectedWager.scope && (
               <div className="memory-panel__definitions" key={`sides-${selectedWager.code}`}>
                 <span className="eyebrow">
@@ -1590,14 +1577,11 @@ function runSimulation() {
     };
   });
   const series = simulate(0.5, 1024, Math.random);
-  const references = series.filter((step) => step.reference);
+  const circle = (step) => step.mode === "O";
   const chain = {
-    headsCount: series.filter((step) => step.mode === "O").length,
+    circles: series.filter(circle).length,
     flipTotal: series.length,
-    lastCount: references.filter((step) => step.reference === "L").length,
-    referenceTotal: references.length,
-    recentHeads: series.slice(-20).filter((step) => step.mode === "O").length,
-    recentLast: references.slice(-20).filter((step) => step.reference === "L").length,
+    recentCircles: series.slice(-20).filter(circle).length,
   };
   return { simulation, chain };
 }
@@ -1746,13 +1730,13 @@ function RuleSurface({ session, replaceData, onClose }) {
 
         <article className="rule-card">
           <h2>Ledger</h2>
-          <p>Starting the next day records the current one. Each pair shows the flip (<strong>H</strong> for heads, <strong>T</strong> for tails) and the side (<strong>A</strong> or <strong>B</strong>). <strong>∅</strong> means void.</p>
-          <p>Select an entry to see its wording for that day. Select a column heading to see the last side and the last side on tails.</p>
+          <p>Starting the next day records the current one. Select a mark to read that day’s entry or a column heading to see the wager.</p>
+          <LedgerKey />
+          <p>The shape shows the flip. The upper half is filled for A and the lower half for B. A blank cell means there was no entry.</p>
           <details className="rule-details">
             <summary>How the flip works</summary>
-            <p>Each available wager gets its own flip. Heads and tails are equally likely.</p>
-            <p>Both sides appear on heads and on the first tails recorded for that wager.</p>
-            <p>On later tails, a second fair flip uses either the last side or the last side on tails. Only the opposite side appears. Void entries don’t count.</p>
+            <p>Each available wager has an equal chance of a circle or a square. A circle shows both sides.</p>
+            <p>The first square for each wager shows both sides. Later squares show one side. Void entries don’t count.</p>
           </details>
         </article>
 
@@ -1778,23 +1762,14 @@ function Simulation() {
 
   return (
     <>
-      <p>The bars show the probability of each count in 20 flips of a fair coin. The highlighted bar marks the latest count.</p>
-      <div className="fair-distributions">
-        <FairDistribution
-          title="First flip"
-          outcome="Heads"
-          count={chain.headsCount}
-          total={chain.flipTotal}
-          observedInWindow={chain.recentHeads}
-        />
-        <FairDistribution
-          title="Second flip"
-          outcome="Last side"
-          count={chain.lastCount}
-          total={chain.referenceTotal}
-          observedInWindow={chain.recentLast}
-        />
-      </div>
+      <p>Each bar shows the probability of that many circles in 20 flips. The highlighted bar shows the count in the last 20 flips.</p>
+      <FairDistribution
+        title="First flip"
+        outcome="Circles"
+        count={chain.circles}
+        total={chain.flipTotal}
+        observedInWindow={chain.recentCircles}
+      />
       <h2>Share of days with side A</h2>
       <p>Each row simulates 365 days with no void entries. The first column gives the chance <i>p</i> of choosing A when both sides appear.</p>
       <p>The long-run share is <strong className="operator">(2 + 3<i>p</i>) / 7</strong>. The shaded area covers <strong className="operator">2/7 to 5/7</strong>. A single run may fall outside that range.</p>
@@ -1983,7 +1958,7 @@ export default function App() {
       const { ledger, day, nextNull, pendingReveal } = night;
       return { ...state, ledger, day, nextNull, pendingReveal };
     }, () => {
-      haptic([16, 28, 18]);
+      haptic(16);
       return {
         origin,
         dayNumber: night.day?.day,
@@ -2090,7 +2065,7 @@ export default function App() {
               <button
                 key={item.id}
                 className={!rulesOpen && view === item.id ? "is-current" : ""}
-                onClick={() => { haptic(6); navigate(item.id); }}
+                onClick={() => navigate(item.id)}
                 aria-current={!rulesOpen && view === item.id ? "page" : undefined}
               >
                 <Icon name={item.id} />

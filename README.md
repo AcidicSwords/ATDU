@@ -8,7 +8,7 @@ ATDU is a web app that works offline. Each wager has two sides, A and B. A flip 
 2. In **Coin**, select a wager to see both sides. Leave it **Available** only if it applies and both sides are possible. Drag the coin up past the marks and release it, or tap it and select **Flip**.
 3. **Today** opens automatically after the last flip. Select **Next** to advance one step or **Show results** to open **Today** immediately.
 4. Choose a side wherever both appear. You can change your selections until you record the day. When you’re ready to start the next day, select **Go to Coin**.
-5. Starting the next day records the current one in **Ledger**. Select an entry to see the side recorded that day. Select a column heading to see **Last side** and **Last side on tails** for that wager.
+5. Starting the next day records the current one in **Ledger**. Select an entry to see the side recorded that day. Select a column heading to see the wager and both sides.
 
 Days stay open past midnight. If every wager is unavailable, select **Start day** to begin without a flip. If you retire the last wager, **Record** saves the current day and opens **Ledger**.
 
@@ -19,12 +19,12 @@ The scope applies to both sides. In X, enter the words that follow “I will”.
 | Structure | Side A | Side B | Example fields in order |
 | --- | --- | --- | --- |
 | Enactment | I will X | I will not X | open the window |
-| Route | I will X via Y | I will X via Z | enter the hall · the east door · the west door |
+| Method | I will X via Y | I will X via Z | send the file · email · the portal |
 | Range | I will X at most Y | I will X at least Y | wait for · 10 minutes |
 | Precedence | I will X before Y | I will X after Y | make the call · lunch |
 | With/Without | I will X with Y | I will X without Y | read · background music |
 
-For Route, give two ways to reach the same result. For With/Without, the action stays the same on both sides. Only what accompanies it changes.
+For Method, give two ways to reach the same result. For With/Without, the action stays the same on both sides. Only what accompanies it changes.
 
 For Range, include any connecting word in X and the unit in Y. The exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.
 
@@ -45,22 +45,16 @@ A wager is void for the day if it doesn’t apply or either side is unavailable.
 
 ### Reading the ledger
 
-The first letter shows the face of the coin. **H** is heads (the linked shapes) and **T** is tails (the initials). The second letter shows the recorded side, **A** or **B**.
+A circle or square records the first flip. The filled half follows the order of the readings. Side A is above and side B is below. The same shapes appear around the side letters on Today.
 
-| Entry | First flip | Sides shown |
-| --- | --- | --- |
-| HA or HB | Heads | Both |
-| TA or TB | Tails, with no earlier tails entry for this wager | Both |
-| TA or TB | Tails, with an earlier tails entry for this wager | One |
+| First flip | Side A | Side B | Sides shown |
+| --- | :---: | :---: | --- |
+| Circle | ◓ | ◒ | Both |
+| Square | ⬒ | ⬓ | Both on the first recorded square for that wager, then one |
 
-**∅** means the wager was void. A blank cell means there was no entry for that wager that day.
+**∅** means the wager was void. A blank cell means there was no entry for that wager that day. Select a mark to see the wording used that day.
 
-Each available wager gets its own fair flip. If the coin lands on tails and the wager already has a tails entry, a second fair flip picks one of two references.
-
-- **Last side** is the most recent side recorded for that wager.
-- **Last side on tails** is the most recent side recorded on tails.
-
-The opposite side appears. The second flip still takes place when both references point to the same side. Void entries leave both references unchanged.
+Each available wager gets its own fair flip. On a later square, a second fair flip selects either the most recent side or the most recent side recorded in a square. The opposite side appears. The second flip still takes place when both references hold the same side. Void entries leave both references unchanged.
 
 **Rules** includes a separate simulation. With no void entries and a fixed probability *p* of choosing A whenever both sides appear, the long-run share of A is `(2 + 3p) / 7`.
 
@@ -83,7 +77,7 @@ To use a backup, select **Restore backup** in the same section. Choose the file 
 
 If ATDU can’t open a saved history, you can restore a backup in a separate browser profile while keeping the original data intact.
 
-`atdu3-state` in local storage holds the current wagers, day, ledger, pending results and availability for the next day. Stored entries retain the original codes `O` for heads and `C` for tails. Each wager stores its code, scope, constructor, variables, revision and retirement status. The app derives both sides from those fields. Each day keeps a copy of the definitions it used.
+`atdu3-state` in local storage holds the current wagers, day, ledger, pending results and availability for the next day. Stored entries retain the original codes `O` for the circle and `C` for the square. Each wager stores its code, scope, constructor, variables, revision and retirement status. The app derives both sides from those fields. Each day keeps a copy of the definitions it used.
 
 The app saves the closing day and the next day together before showing the results. Reloading during a flip opens **Today** with the saved results. If a save fails, the last saved version remains available. If ATDU can’t read an existing history safely, it leaves the data in place.
 
