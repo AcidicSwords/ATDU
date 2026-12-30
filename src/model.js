@@ -1,4 +1,5 @@
 export const APP_STATE_VERSION = 3;
+export const WAGER_LEAD = "I will";
 
 export const STORAGE_KEYS = Object.freeze({
   state: "atdu3-state",
@@ -18,28 +19,39 @@ function structure(key, label, fields) {
   return Object.freeze({ key, label, terms: Object.freeze(terms), readings: Object.freeze(readings) });
 }
 
-export const WAGER_STRUCTURES = Object.freeze([
-  structure("NOT", "Enactment", [
-    ["action", "Action", "Open the window", "Enter an action."],
-  ]),
-  structure("BIFURCATION", "Route", [
-    ["consequence", "Action", "Enter the hall", "Enter an action."],
+// Lowercase a sentence initial after “I will”. Keep mixed case and
+// initialisms intact, and retain the old rule for earlier instructions.
+function inlineVerb(phrase, instruction = false) {
+  const initial = instruction ? /^[A-Z](?=[a-z])/ : /^[A-Z](?=[a-z]+\b)/;
+  return phrase.replace(initial, (letter) => letter.toLowerCase());
+}
+
+// X is a verb phrase in all five forms. The earlier field names identify
+// wagers written as instructions. Their other terms have not changed.
+const forms = [
+  ["NOT", "Enactment", "action", "Open the window"],
+  ["BIFURCATION", "Route", "consequence", "Enter the hall",
     ["routeA", "First route", "the east door", "Enter the first route."],
     ["routeB", "Second route", "the west door", "Enter the second route."],
-  ]),
-  structure("ASYMPTOTE", "Range", [
-    ["measure", "Action", "Wait for", "Enter an action."],
+  ],
+  ["ASYMPTOTE", "Range", "measure", "Wait for",
     ["reference", "Amount", "10 minutes", "Enter an amount."],
-  ]),
-  structure("PRECEDENCE", "Precedence", [
-    ["act", "Action", "Make the call", "Enter an action."],
+  ],
+  ["PRECEDENCE", "Precedence", "act", "Make the call",
     ["anchor", "Time or event", "lunch", "Enter a time or event."],
-  ]),
-  structure("USING", "With/Without", [
-    ["act", "Action", "Read", "Enter an action."],
+  ],
+  ["USING", "With/Without", "act", "Read",
     ["condition", "With or without what?", "background music", "Enter what to include or leave out."],
-  ]),
-]);
+  ],
+];
+
+function actionForm([key, label, previous, example, ...terms], instruction = false) {
+  const action = [instruction ? previous : "verb", "Action", instruction ? example : inlineVerb(example), "Enter an action."];
+  return structure(key, label, [action, ...terms]);
+}
+
+export const WAGER_STRUCTURES = Object.freeze(forms.map((form) => actionForm(form)));
+const instructions = new Map(forms.map((form) => [form[0], actionForm(form, true)]));
 
 // Earlier wagers supplied a noun after “Do” or a means after “using”.
 // Their saved fields identify the original wording, including in the editor.
@@ -67,16 +79,12 @@ function storedCode(value) {
   return normalized.length >= 1 && normalized.length <= TEXT_LIMITS.code ? normalized : "";
 }
 
-export function normalizeAuthoredText(value, limit = TEXT_LIMITS.term) {
-  const withoutControls = [...String(value ?? "").normalize("NFKC")]
-    .map((character) => {
-      const codePoint = character.codePointAt(0);
-      return codePoint < 32 || codePoint === 127 ? " " : character;
-    }).join("");
-  return withoutControls.replace(/\s+/gu, " ").trim().slice(0, limit);
+export function normalizeAuthoredText(value) {
+  return String(value ?? "").normalize("NFKC")
+    .replace(/\p{Cc}/gu, (control) => control.charCodeAt(0) <= 127 ? " " : control)
+    .replace(/\s+/gu, " ").trim();
 }
 
-function comparableText(value) { return normalizeAuthoredText(value).toLocaleLowerCase(); }
 function constructorOf(value) {
   if (typeof value?.constructor === "string") return value.constructor;
   return typeof value?.type === "string" ? value.type : "";
@@ -86,8 +94,11 @@ function variablesOf(value) { return isRecord(value?.variables) ? value.variable
 export function structureFor(draft) {
   const key = constructorOf(draft);
   const source = variablesOf(draft);
-  if (key === "NOT" && (source.act ?? draft.act) != null) return activity;
-  if (key === "USING" && (source.means ?? draft.means) != null) return instrument;
+  const has = (name) => (source[name] ?? draft[name]) != null;
+  if (key === "NOT" && has("act")) return activity;
+  if (key === "USING" && has("means")) return instrument;
+  const previous = instructions.get(key);
+  if (previous && has(previous.terms[0].name)) return previous;
   return CONSTRUCTORS.get(key);
 }
 
@@ -106,54 +117,55 @@ export function variablesFromDraft(draft) {
 
 export const schemaFromDraft = variablesFromDraft;
 
-// Lowercase the first letter of a verb after “Do not”. Preserve initialisms
-// and the symbol X. The original phrase stays in the wager.
 function sideTerms(type, v, side) {
   const b = side === "B";
+  const action = v.verb != null
+    ? { lead: WAGER_LEAD, left: inlineVerb(v.verb) }
+    : { left: v.act ?? v.measure ?? v.consequence };
   switch (type) {
     case "NOT":
       if (v.act != null) return { operator: b ? "Do not do" : "Do", right: v.act, symbol: "X" };
-      return {
-        operator: b ? "Do not" : "",
-        right: b ? v.action.replace(/^[A-Z](?=[a-z])/, (initial) => initial.toLowerCase()) : v.action,
-        symbol: "X",
-      };
-    case "BIFURCATION": return { left: v.consequence, operator: "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
-    case "ASYMPTOTE": return { left: v.measure, operator: b ? "at least" : "at most", right: v.reference, symbol: "Y" };
-    case "PRECEDENCE": return { left: v.act, operator: b ? "after" : "before", right: v.anchor, symbol: "Y" };
+      if (v.action != null) return { operator: b ? "Do not" : "", right: b ? inlineVerb(v.action, true) : v.action, symbol: "X" };
+      return { lead: b ? `${WAGER_LEAD} not` : WAGER_LEAD, right: action.left, symbol: "X" };
+    case "BIFURCATION": return { ...action, operator: "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
+    case "ASYMPTOTE": return { ...action, operator: b ? "at least" : "at most", right: v.reference, symbol: "Y" };
+    case "PRECEDENCE": return { ...action, operator: b ? "after" : "before", right: v.anchor, symbol: "Y" };
     case "USING":
-      if (v.means != null) return { left: v.act, operator: b ? "without using" : "using", right: v.means, symbol: "Y" };
-      return { left: v.act, operator: b ? "without" : "with", right: v.condition, symbol: "Y" };
+      if (v.means != null) return { ...action, operator: b ? "without using" : "using", right: v.means, symbol: "Y" };
+      return { ...action, operator: b ? "without" : "with", right: v.condition, symbol: "Y" };
     default: return {};
   }
 }
 
-function joinTerms({ left, operator, right }, canonical = false) {
+function joinTerms({ lead, left, operator, right }, canonical = false) {
   if (left === "" || !right) return "";
-  return [left, canonical ? operator.toUpperCase() : operator, right].filter(Boolean).join(" ");
+  const fixed = (word) => canonical ? word?.toUpperCase() : word;
+  return [fixed(lead), left, fixed(operator), right].filter(Boolean).join(" ");
 }
 
 export function readSide(definition, side) {
-  if (isRecord(definition?.legacySides)) return { text: normalizeAuthoredText(definition.legacySides[side], TEXT_LIMITS.side) };
+  if (isRecord(definition?.legacySides)) return { text: normalizeAuthoredText(definition.legacySides[side]) };
   const terms = sideTerms(constructorOf(definition), variablesFromDraft(definition), side);
   return { ...terms, text: joinTerms(terms) };
 }
 
-export function deriveSides(definition) {
-  if (isRecord(definition?.legacySides)) return { a: readSide(definition, "A").text, b: readSide(definition, "B").text };
-  const type = constructorOf(definition);
-  const variables = variablesFromDraft(definition);
+function canonicalSides(type, variables) {
   return {
     a: joinTerms(sideTerms(type, variables, "A"), true),
     b: joinTerms(sideTerms(type, variables, "B"), true),
   };
 }
 
+export function deriveSides(definition) {
+  if (isRecord(definition?.legacySides)) return { a: readSide(definition, "A").text, b: readSide(definition, "B").text };
+  return canonicalSides(constructorOf(definition), variablesFromDraft(definition));
+}
+
 export const generatedSides = deriveSides;
 
 export function validateWagerDraft(draft, existingCodes = [], originalCode = null) {
   const code = normalizeCode(draft?.code);
-  const scope = normalizeAuthoredText(draft?.scope ?? draft?.name, TEXT_LIMITS.scope);
+  const scope = normalizeAuthoredText(draft?.scope ?? draft?.name);
   const constructor = constructorOf(draft);
   const variables = variablesFromDraft({ ...draft, constructor });
   const errors = {};
@@ -165,15 +177,23 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
   for (const { name, required } of structure?.terms ?? []) {
     if (!variables[name]) errors[name] = required;
   }
-  if (variables.routeA && variables.routeB && comparableText(variables.routeA) === comparableText(variables.routeB)) {
+  if (variables.routeA && variables.routeB && variables.routeA.toLowerCase() === variables.routeB.toLowerCase()) {
     errors.routeA = "Use two different routes.";
     errors.routeB = errors.routeA;
   }
   const candidate = { code, scope, constructor, variables };
-  const sides = deriveSides(candidate);
+  // Unicode normalization can expand a field past the editor's maxLength.
+  // Check the whole phrase before saving. A cut could change the wager.
+  const overflow = {};
+  for (const [key, text] of Object.entries({ scope, ...variables })) {
+    const limit = key === "scope" ? TEXT_LIMITS.scope : TEXT_LIMITS.term;
+    if (text.length > limit) overflow[key] = `${text.length} characters. The limit is ${limit}.`;
+  }
+  Object.assign(errors, overflow);
+  const sides = canonicalSides(constructor, variables);
   if (sides.a.length > TEXT_LIMITS.side || sides.b.length > TEXT_LIMITS.side) errors.variables = `Each side can be up to ${TEXT_LIMITS.side} characters.`;
   const valid = Object.keys(errors).length === 0 && Boolean(sides.a && sides.b);
-  return { valid, errors, sides, wager: valid ? { ...candidate, revision: 1, retired: false } : null };
+  return { valid, errors, overflow, candidate, sides, wager: valid ? { ...candidate, revision: 1, retired: false } : null };
 }
 
 function splitPair(a, aToken, b, bToken) {
@@ -184,9 +204,9 @@ function splitPair(a, aToken, b, bToken) {
 }
 
 export function parseLegacySides(constructor, rawA, rawB) {
-  const a = normalizeAuthoredText(rawA, TEXT_LIMITS.side);
-  const b = normalizeAuthoredText(rawB, TEXT_LIMITS.side);
-  if (!a || !b || comparableText(a) === comparableText(b)) return null;
+  const a = normalizeAuthoredText(rawA);
+  const b = normalizeAuthoredText(rawB);
+  if (!a || !b || a.toLowerCase() === b.toLowerCase()) return null;
   if (constructor === "NOT" && a.startsWith("DO ") && b.startsWith("DO NOT DO ")) {
     const act = a.slice(3);
     if (b === `DO NOT DO ${act}`) return { act };
@@ -209,7 +229,7 @@ export function parseLegacySides(constructor, rawA, rawB) {
 export function sanitizeWager(value) {
   if (!isRecord(value)) return null;
   const code = storedCode(value.code);
-  const scope = normalizeAuthoredText(value.scope ?? value.name, TEXT_LIMITS.scope);
+  const scope = normalizeAuthoredText(value.scope ?? value.name);
   const constructor = constructorOf(value);
   if (!code || !scope || !CONSTRUCTORS.has(constructor)) return null;
   const revision = positiveInteger(value.revision);
@@ -221,16 +241,21 @@ export function sanitizeWager(value) {
   const rawA = value.legacySides?.A ?? value.a;
   const rawB = value.legacySides?.B ?? value.b;
   const parsed = parseLegacySides(constructor, rawA, rawB);
-  if (parsed) return { code, scope, constructor, variables: parsed, revision, retired };
-  const legacySides = { A: normalizeAuthoredText(rawA, TEXT_LIMITS.side), B: normalizeAuthoredText(rawB, TEXT_LIMITS.side) };
-  if (!legacySides.A || !legacySides.B || comparableText(legacySides.A) === comparableText(legacySides.B)) return null;
+  if (parsed && scope.length <= TEXT_LIMITS.scope && Object.values(parsed).every((term) => term.length <= TEXT_LIMITS.term)) {
+    return { code, scope, constructor, variables: parsed, revision, retired };
+  }
+  const legacySides = { A: normalizeAuthoredText(rawA), B: normalizeAuthoredText(rawB) };
+  if (!legacySides.A || !legacySides.B || legacySides.A.toLowerCase() === legacySides.B.toLowerCase()) return null;
   return { code, scope, constructor, legacySides, needsRebind: true, revision, retired };
 }
 
 function sanitizeDefinition(value, expectedCode) {
   if (!isRecord(value)) return null;
-  const sanitized = sanitizeWager({ ...value, code: expectedCode, retired: false });
-  return sanitized ? snapshotWager(sanitized) : null;
+  // sanitizeWager already makes a fresh copy, including its terms.
+  // Retirement belongs to the current wager, never to a recorded day.
+  const definition = sanitizeWager({ ...value, code: expectedCode });
+  if (definition) delete definition.retired;
+  return definition;
 }
 
 function sanitizeEntry(value) {
@@ -326,15 +351,9 @@ export function hydrateNextNull(value) {
 export function updateWager(wagers, code, changes) { return wagers.map((wager) => wager.code === code ? { ...wager, ...changes, code: wager.code } : wager); }
 
 export function snapshotWager(wager) {
-  const sanitized = sanitizeWager(wager);
-  if (!sanitized) throw new TypeError("Cannot snapshot an invalid Wager");
-  return {
-    code: sanitized.code,
-    scope: sanitized.scope,
-    constructor: sanitized.constructor,
-    ...(sanitized.variables ? { variables: { ...sanitized.variables } } : { legacySides: { ...sanitized.legacySides }, needsRebind: true }),
-    revision: sanitized.revision,
-  };
+  const definition = sanitizeDefinition(wager, wager?.code);
+  if (!definition) throw new TypeError("Cannot snapshot an invalid Wager");
+  return definition;
 }
 
 export function sameWagerDefinition(left, right) {

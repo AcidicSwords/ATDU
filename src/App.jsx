@@ -19,12 +19,11 @@ import {
   createEmptyAppState,
   readSide,
   TEXT_LIMITS,
+  WAGER_LEAD,
   WAGER_STRUCTURES,
-  normalizeAuthoredText,
   normalizeCode,
   sameWagerDefinition,
   structureFor,
-  variablesFromDraft,
   updateWager,
   validateWagerDraft,
 } from "./model.js";
@@ -79,10 +78,11 @@ function StorageNotice({ message, temporary, dismiss }) {
 }
 
 function Reading({ wager, side }) {
-  const { text, left, operator, right, symbol } = readSide(wager, side);
+  const { text, lead, left, operator, right, symbol } = readSide(wager, side);
   if (!text || !symbol) return text;
   return (
     <>
+      {lead && <><span className="reading-lead">{lead}</span>{" "}</>}
       {left && <span data-term="X">{left}</span>}{left && " "}
       {operator && <><span className="operator">{operator}</span>{" "}</>}
       <span data-term={symbol}>{right}</span>
@@ -94,13 +94,20 @@ function Reading({ wager, side }) {
 function StructureList({ selected, onSelect, structures = WAGER_STRUCTURES }) {
   const id = useId();
   const Row = onSelect ? "label" : "div";
+  // Move the common opening into the headings only when it applies to
+  // every row. Each radio still has both full readings as its name.
+  const lead = structures.every(({ terms }) => terms[0].name === "verb") ? `${WAGER_LEAD} ` : "";
   return (
-    <div className={onSelect ? "structure-picker" : "grammar-grid"}
+    <div className={onSelect ? "structure-picker" : "grammar-grid"} data-full-rows={!lead || undefined}
       role={onSelect ? "radiogroup" : "group"} aria-labelledby={id}>
       <div className="structure-row structure-heading">
         <span id={id}>Structure</span>
-        <span className="side-marker ink-a">A</span>
-        <span className="side-marker ink-b">B</span>
+        {["A", "B"].map((side) => (
+          <span key={side} className="structure-side">
+            <span className={`side-marker ink-${side.toLowerCase()}`}>{side}</span>
+            {lead && <span aria-hidden="true">{lead.trim()}…</span>}
+          </span>
+        ))}
       </div>
       {structures.map(({ key, label, readings: [a, b] }) => (
         <Row key={key} className="structure-row">
@@ -109,8 +116,8 @@ function StructureList({ selected, onSelect, structures = WAGER_STRUCTURES }) {
               checked={key === selected} onChange={() => onSelect(key)} />}
             {label}
           </span>
-          <span><span className="sr-only">Side A </span>{a}</span>
-          <span><span className="sr-only">Side B </span>{b}</span>
+          <span><span className="sr-only">Side A {lead}</span>{a.slice(lead.length)}</span>
+          <span><span className="sr-only">Side B {lead}</span>{b.slice(lead.length)}</span>
         </Row>
       ))}
     </div>
@@ -146,25 +153,30 @@ function WagerIdentity({ wager, meta = wager.scope && structureLabel(wager), cla
 
 // Check only the joins in the two displayed sentences. Leave the wording
 // editable even when a repetition is intentional, as in a name or title.
-function repeatedWords(preview) {
+function wordingHints(preview) {
   const hints = {};
   function check(field, before, after, side) {
     if (!before || !after || hints[field]) return;
-    const left = before.toLowerCase().split(" ");
+    const left = before.split(" ");
     const right = after.toLowerCase().split(" ");
     // At most the fixed words can overlap. Check “at most” before “at”.
     for (let n = Math.min(left.length, right.length); n > 0; n--) {
       const phrase = left.slice(-n).join(" ");
-      if (phrase === right.slice(0, n).join(" ")) {
+      if (phrase.toLowerCase() === right.slice(0, n).join(" ")) {
         hints[field] = `“${phrase}” appears twice on side ${side}.`;
         return;
       }
     }
   }
   for (const side of ["A", "B"]) {
-    const { left, operator, right, symbol } = readSide(preview, side);
+    const { lead, left, operator, right, symbol } = readSide(preview, side);
+    check("X", lead, left ?? right, side);
     check("X", left, operator, side);
     check(symbol, operator, right, side);
+  }
+  const { verb } = preview.variables;
+  if (verb && !hints.X && /^(?:I(?:['’](?:ll|m|d|ve))?|to|not|do not|don['’]t)\s/i.test(verb)) {
+    hints.X = `Enter the words that follow “${WAGER_LEAD}”.`;
   }
   return hints;
 }
@@ -220,34 +232,25 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
   const [attempted, setAttempted] = useState(false);
   const validation = validateWagerDraft(draft, existingCodes, initial?.code);
   const structures = WAGER_STRUCTURES.map((item) => item.key === initial?.constructor ? structureFor(initial) : item);
-  const { terms } = structureFor(draft);
-  // A compatibility character can expand after input. Never silently
-  // bind a truncated term, even if the editor's maxLength was respected.
-  const expanded = {};
-  for (const { name: key } of [{ name: "scope" }, ...terms]) {
-    const limit = key === "scope" ? TEXT_LIMITS.scope : TEXT_LIMITS.term;
-    const size = normalizeAuthoredText(draft[key], Infinity).length;
-    if (size > limit) expanded[key] = `${size} characters. The limit is ${limit}.`;
-  }
-  const valid = validation.valid && !Object.keys(expanded).length;
-  const normalizedCode = normalizeCode(draft.code);
+  const { terms, readings } = structureFor(draft);
+  const { valid, candidate, overflow } = validation;
   const unchanged = Boolean(initial && valid && sameWagerDefinition(initial, validation.wager));
-  const shownError = (key) => expanded[key] || (attempted ? validation.errors[key] : null);
+  const shownError = (key) => overflow[key] || (attempted ? validation.errors[key] : null);
 
   const routeHint = useId();
-  const routeError = !expanded.routeA && !expanded.routeB && shownError("routeA") === shownError("routeB")
+  const routeError = !overflow.routeA && !overflow.routeB && shownError("routeA") === shownError("routeB")
     ? shownError("routeA") : null;
   const preview = {
-    code: normalizedCode || "—",
-    scope: expanded.scope ? "Scope" : normalizeAuthoredText(draft.scope, TEXT_LIMITS.scope) || "Scope",
-    constructor: draft.constructor,
-    variables: variablesFromDraft(draft),
+    code: candidate.code || "—",
+    scope: overflow.scope ? "Scope" : candidate.scope || "Scope",
+    constructor: candidate.constructor,
+    variables: { ...candidate.variables },
   };
   terms.forEach(({ name, symbol }) => {
-    if (expanded[name] || !preview.variables[name]) preview.variables[name] = symbol;
+    if (overflow[name] || !preview.variables[name]) preview.variables[name] = symbol;
   });
 
-  const hints = repeatedWords(preview);
+  const hints = wordingHints(preview);
   const setIdentityField = (key, value) => setIdentity((current) => ({ ...current, [key]: value }));
   function setTerm(key, value) {
     const type = identity.constructor;
@@ -330,7 +333,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
             enterKeyHint={key === terms.at(-1).name ? "done" : "next"}
             label={`${symbol} — ${label}`} hint={hints[symbol]} value={draft[key] ?? ""} limit={TEXT_LIMITS.term}
             error={shownError(key)} placeholder={`e.g. ${example}`}
-            autoCapitalize={symbol === "X" && !(draft.constructor === "NOT" && key === "act") ? "sentences" : "none"}
+            autoCapitalize={readings[0].startsWith(symbol) ? "sentences" : "none"}
             errorId={routeError && (key === "routeA" || key === "routeB") ? routeHint : undefined}
             onChange={(value) => setTerm(key, value)}
           />
@@ -350,7 +353,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
         {stale ? (
           <p className="form-status" role="alert">This wager changed in another tab. Close the editor to see the saved version.</p>
         ) : initial && (
-          <p className="form-status">Use a new code to start a separate history.</p>
+          <p className="form-status">Edits keep this wager’s code and history.</p>
         )}
         <div className="builder__actions">
           {onCancel && <button type="button" className="button button--quiet" onClick={onCancel}>Cancel</button>}
@@ -462,7 +465,7 @@ function WagerSurface({ wagers, ledger, saveWagers, day, goCoin, builder, setBui
         <WagerBuilder
           initial={original}
           stale={stale}
-          existingCodes={[...wagers.map((wager) => wager.code), ...recordedWagers(ledger).keys()]}
+          existingCodes={[...wagers.map((wager) => wager.code), ...Object.keys(day?.wagers ?? {}), ...recordedWagers(ledger).keys()]}
           onPlace={place}
           onCancel={() => setBuilder(null)}
         />
@@ -1375,11 +1378,18 @@ function revealFocus({ target, relatedTarget }) {
 
 // The ordered trace stays still when the user reads a cell or follows a column.
 const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setReading }) {
-  const firstRow = displayLedger.findIndex((day) => Object.keys(day.entries).length > 0);
-  const firstCell = wagerColumns.find((wager) => displayLedger[firstRow]?.entries[wager.code]);
+  const body = useRef(null);
+  // Arrow keys move the single tab stop. A day recorded by another tab
+  // should leave that stop in place when it adds a row above it.
+  useLayoutEffect(() => {
+    if (!body.current.querySelector('button[tabindex="0"]')) {
+      const first = body.current.querySelector("button");
+      if (first) first.tabIndex = 0;
+    }
+  }, [displayLedger, wagerColumns]);
   return (
-    <tbody>
-      {displayLedger.map((record, row) => (
+    <tbody ref={body}>
+      {displayLedger.map((record) => (
         <tr key={record.day}>
           <th scope="row">{String(record.day).padStart(3, "0")}</th>
           {wagerColumns.map((wager) => {
@@ -1395,7 +1405,7 @@ const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setRe
                 {entry && (
                   <button
                     className={ledgerCodeClass(code)}
-                    tabIndex={row === firstRow && firstCell === wager ? 0 : -1}
+                    tabIndex={-1}
                     aria-label={`${code} · Day ${record.day} · ${wager.code} · ${detail}`}
                     aria-haspopup="dialog"
                     title={detail}
@@ -1734,7 +1744,7 @@ function RuleSurface({ session, replaceData, onClose }) {
           <h2>Wagers</h2>
           <p>Give each wager a code for the ledger. In <strong>Scope</strong>, describe when the wager applies. Start <strong>X</strong> with a verb.</p>
           <StructureList />
-          <p>In a Range wager, the exact amount satisfies both sides.</p>
+          <p>For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.</p>
           <p>Edits take effect when you start the next day. Earlier entries for the same code still count when a side is assigned.</p>
         </article>
 
@@ -1747,13 +1757,13 @@ function RuleSurface({ session, replaceData, onClose }) {
         <article className="rule-card">
           <h2>Today</h2>
           <p>When both sides appear, choose one. If a wager no longer applies or either side becomes unavailable, select <strong>Skip today</strong>.</p>
-          <p>You can change your selection or undo the skip until you record the day.</p>
+          <p>You can change a selection or undo a skip until you record the day.</p>
         </article>
 
         <article className="rule-card">
           <h2>Ledger</h2>
           <p>Starting the next day records the current one. The first letter shows the flip result (<strong>O</strong> or <strong>C</strong>). The second shows the side (<strong>A</strong> or <strong>B</strong>). <strong>∅</strong> means skipped.</p>
-          <p>Select a column heading to see the last side and the last C entry for that wager. Select an entry to read the wager as it was that day.</p>
+          <p>Select an entry to see the side recorded that day. Select a column heading to see the last side and the last C entry for that wager.</p>
           <details className="rule-details">
             <summary>How sides are assigned</summary>
             <p>Each included wager gets its own flip. O and C are equally likely.</p>

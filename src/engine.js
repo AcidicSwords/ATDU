@@ -275,36 +275,19 @@ export function stats(ledger, code) {
 // resolution. Seeding follows the same first-constrained-resolves-open rule.
 
 export function simulate(p, steps, random = rnd) {
-  if (typeof p !== "number" || p < 0 || p > 1) throw new RangeError("Open Side probability must be between 0 and 1");
+  if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError("Open Side probability must be between 0 and 1");
   if (!Number.isInteger(steps) || steps < 1) throw new RangeError("Simulation steps must be a positive integer");
-  let L = null;
-  let K = null;
+  const toss = () => coin(random);
+  let mem = { L: null, K: null };
   let a = 0;
-  let n = 0;
   const series = [];
 
   for (let t = 1; t <= steps; t += 1) {
-    let mode;
-    let side;
-    let reference = null;
-    if (coin(random)) {
-      mode = "O";
-      side = random() < p ? "A" : "B";
-    } else {
-      mode = "C";
-      if (K == null) {
-        side = random() < p ? "A" : "B";
-      } else {
-        reference = coin(random) ? "L" : "K";
-        const referenceSide = reference === "L" ? L : K;
-        side = invert(referenceSide);
-      }
-    }
-    L = side;
-    if (mode === "C") K = side;
-    n += 1;
+    const { mode, reference, side: assigned } = flipWager(mem, toss);
+    const side = assigned ?? (random() < p ? "A" : "B");
+    mem = applyEntry(mem, { mode, side });
     if (side === "A") a += 1;
-    series.push({ t, mode, reference, side, pi: a / n });
+    series.push({ t, mode, reference, side, pi: a / t });
   }
 
   return series;
@@ -313,25 +296,34 @@ export function simulate(p, steps, random = rnd) {
 // ── Export ────────────────────────────────────────────────────────────────
 
 export function exportText(wagers, ledger) {
-  const lines = [];
-  lines.push("ATDU ledger");
-  lines.push("O/C = Flip   A/B = Side   ∅ = Skipped   r = Revision");
-  lines.push("");
-  lines.push("Wagers");
-  for (const wager of wagers) {
+  const days = [...ledger].sort((left, right) => right.day - left.day);
+  const lines = ["ATDU ledger", "O/C = Flip   A/B = Side   ∅ = Skipped   r = Revision"];
+  const seen = new Set();
+  function describe(wager) {
+    seen.add(`${wager.code}:${wager.revision}`);
     lines.push(
       `  ${wager.code}  ${wager.scope}  r${wager.revision || 1}${wager.retired ? "  (retired)" : ""}`,
+      `      A: ${readSide(wager, "A").text}`,
+      `      B: ${readSide(wager, "B").text}`,
     );
-    lines.push(`      A: ${readSide(wager, "A").text}`);
-    lines.push(`      B: ${readSide(wager, "B").text}`);
   }
-  lines.push("");
-  lines.push("Days (newest first)");
+  if (wagers.length) lines.push("", "Wagers");
+  wagers.forEach(describe);
+  // A code can keep its history through many edits. Include each recorded
+  // revision once, without borrowing the current wording for older entries.
+  for (const day of days) {
+    for (const saved of Object.values(day.definitions ?? {})) {
+      if (seen.has(`${saved.code}:${saved.revision}`)) continue;
+      if (seen.size === wagers.length) lines.push("", "Earlier revisions");
+      describe(saved);
+    }
+  }
+  lines.push("", "Days (newest first)");
   const codes = [...new Set([
     ...wagers.map((wager) => wager.code),
     ...ledger.flatMap((day) => Object.keys(day.entries)),
   ])];
-  for (const day of [...ledger].sort((left, right) => right.day - left.day)) {
+  for (const day of days) {
     const parts = codes
       .filter((code) => day.entries[code])
       .map((code) => {

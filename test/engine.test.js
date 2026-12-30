@@ -99,6 +99,27 @@ test("pre-Coin Null bypasses both processes and never changes memory", () => {
 
 test("all five structures derive two readings from one set of terms", () => {
   assert.equal(WAGER_STRUCTURES.length, 5);
+  const examples = [
+    ["NOT", { verb: "Abstain" }, "I will abstain", "I will not abstain"],
+    ["NOT", { verb: "Do the dishes" }, "I will do the dishes", "I will not do the dishes"],
+    ["NOT", { verb: "DJ the event" }, "I will DJ the event", "I will not DJ the event"],
+    ["NOT", { verb: "FaceTime Lee" }, "I will FaceTime Lee", "I will not FaceTime Lee"],
+    ["BIFURCATION", { verb: "Send the PDF", routeA: "the portal", routeB: "Alex" },
+      "I will send the PDF through the portal", "I will send the PDF through Alex"],
+    ["ASYMPTOTE", { verb: "read for", reference: "an hour" }, "I will read for at most an hour", "I will read for at least an hour"],
+    ["ASYMPTOTE", { verb: "Take", reference: "three photos" }, "I will take at most three photos", "I will take at least three photos"],
+    ["PRECEDENCE", { verb: "Set up", anchor: "10 AM" }, "I will set up before 10 AM", "I will set up after 10 AM"],
+    ["USING", { verb: "Rehearse", condition: "a partner" }, "I will rehearse with a partner", "I will rehearse without a partner"],
+  ];
+  for (const [constructor, variables, a, b] of examples) {
+    const { wager } = validateWagerDraft({ code: "X", scope: "One occasion", constructor, ...variables });
+    assert.deepEqual(wager.variables, variables);
+    const saved = snapshotWager(wager);
+    assert.deepEqual(["A", "B"].map((side) => readSide(saved, side).text), [a, b]);
+  }
+});
+
+test("previous instructions retain their operators", () => {
   assert.deepEqual(deriveSides({ constructor: "NOT", variables: { action: "x" } }), { a: "x", b: "DO NOT x" });
   assert.deepEqual(deriveSides({ constructor: "BIFURCATION", variables: { consequence: "x", routeA: "y", routeB: "z" } }), { a: "x THROUGH y", b: "x THROUGH z" });
   assert.deepEqual(deriveSides({ constructor: "ASYMPTOTE", variables: { measure: "x", reference: "y" } }), { a: "x AT MOST y", b: "x AT LEAST y" });
@@ -154,6 +175,22 @@ test("legacy grammar is parsed losslessly and malformed pairs are quarantined", 
   assert.deepEqual(migrated[0].variables, { act: "x" });
   assert.equal(migrated[1].needsRebind, true);
   assert.deepEqual(deriveSides(migrated[1]), { a: "A", b: "B" });
+});
+
+test("a long shared action cannot obscure or truncate the difference between sides", () => {
+  const x = "a".repeat(72);
+  const a = `${x} THROUGH east`;
+  const b = `${x} THROUGH west`;
+  const [route, earlier] = hydrateWagers([
+    { code: "R", name: "Route", type: "BIFURCATION", a, b },
+    { code: "H", name: "Earlier", type: "NOT", a: `DO ${x}b`, b: `DO NOT DO ${x}b` },
+  ]);
+  assert.deepEqual(deriveSides(snapshotWager(route)), { a, b });
+  assert.equal(earlier.needsRebind, true);
+  assert.equal(readSide(snapshotWager(earlier), "B").text, `DO NOT DO ${x}b`);
+  const expanded = { code: "S", scope: "At home", constructor: "NOT", variables: { verb: "ﬃ".repeat(24) + "b" } };
+  assert.equal(validateWagerDraft(expanded).wager, null);
+  assert.throws(() => snapshotWager(expanded), /invalid Wager/);
 });
 
 test("v2 keys migrate into one valid v3 state", () => {
@@ -262,7 +299,19 @@ test("simulation and convergence bounds remain unchanged", () => {
   assert.equal(piTheory(0.5), 0.5);
   assert.equal(piTheory(1), PI_MAX);
   assert.throws(() => simulate(1.1, 10), /between 0 and 1/);
+  assert.throws(() => simulate(NaN, 10), /between 0 and 1/);
   assert.throws(() => simulate(0.5, 0), /positive integer/);
+});
+
+test("a simulation draws only for the available choice or the second flip", () => {
+  const draws = tosses(0.7, 0.1, 0.2, 0.8, 0.6, 0.9, 0.8, 0.1);
+  assert.deepEqual(simulate(0.5, 4, draws), [
+    { t: 1, mode: "C", reference: null, side: "A", pi: 1 },
+    { t: 2, mode: "O", reference: null, side: "B", pi: 1 / 2 },
+    { t: 3, mode: "C", reference: "K", side: "B", pi: 1 / 3 },
+    { t: 4, mode: "C", reference: "L", side: "A", pi: 1 / 2 },
+  ]);
+  assert.equal(draws.count(), 8);
 });
 
 test("the formulas in the editor and Rules use the same words as the preview", () => {
@@ -307,4 +356,18 @@ test("export derives readings and lists newest days first", () => {
   assert.match(text, /HX ∅/);
   assert.equal(nextDayNumber(ledger, { day: 8 }), 9);
   assert.deepEqual(parseStored("broken", []), []);
+});
+
+test("a ledger export includes each recorded revision once and leaves unknown wording unresolved", () => {
+  const first = { ...makeWager("M"), variables: { action: "Check the map" } };
+  const current = { ...first, revision: 2, variables: { verb: "Draw the route" } };
+  const record = (day, wager) => ({
+    day, date: "", entries: { M: { mode: "O", side: "B" } },
+    definitions: wager && { M: snapshotWager(wager) },
+  });
+  const text = exportText([current], [record(1), record(2, first), record(3, first), record(4, current)]);
+  assert.equal(text.match(/B: I will not draw the route/g).length, 1);
+  assert.equal(text.match(/B: Do not check the map/g).length, 1);
+  assert.match(text, /004 +M OB r2\n +003 +M OB r1\n +002 +M OB r1\n +001 +M OB\n/);
+  assert.doesNotMatch(exportText([current], [record(4, current)]), /Earlier revisions/);
 });

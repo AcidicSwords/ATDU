@@ -113,14 +113,19 @@ test("a backup keeps earlier and current forms together in the ledger and the ac
     { ...wager, code: "B", variables: { action: "Check the lights" } },
     { ...wager, code: "C", constructor: "USING", variables: { act: "Play", means: "a pick" } },
     { ...wager, code: "D", constructor: "USING", variables: { act: "Play", condition: "a partner" } },
+    { ...wager, code: "E", variables: { verb: "Record the take" } },
+    { ...wager, code: "F", constructor: "USING", variables: { verb: "Play", condition: "a partner" } },
   ];
   const start = { ...createEmptyAppState(), wagers };
   const { day } = commitAndPrepareNight(start, () => true);
   for (const entry of Object.values(day.wagers)) entry.side = "B";
-  const next = flip({ state: { ...start, day }, temporary: true }, true, true, true, true);
+  const next = flip({ state: { ...start, day }, temporary: true }, ...wagers.map(() => true));
   const restored = parseBackup(makeBackup(next.state));
   assert.deepEqual(restored, next.state);
-  const expected = ["Do not do a sound check", "Do not check the lights", "Play without using a pick", "Play without a partner"];
+  const expected = [
+    "Do not do a sound check", "Do not check the lights", "Play without using a pick", "Play without a partner",
+    "I will not record the take", "I will play without a partner",
+  ];
   assert.deepEqual(wagers.map(({ code }) => readSide(restored.ledger[0].definitions[code], "B").text), expected);
   assert.deepEqual(wagers.map(({ code }) => readSide(restored.day.wagers[code].definition, "B").text), expected);
 });

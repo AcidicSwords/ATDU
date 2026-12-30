@@ -32,7 +32,7 @@ test("The editor previews both sides and saves one set of variables", async () =
   assert.match(source, /label="Scope"/);
   assert.match(source, /<WagerGeometry wager=\{preview\}/);
   assert.match(source, /"Save changes" : "Save wager"/);
-  assert.match(source, /variables: variablesFromDraft\(draft\)/);
+  assert.match(source, /variables: \{ \.\.\.candidate\.variables \}/);
   assert.doesNotMatch(source, /placeholder="(morning|work|exercise|email|friend)/i);
 });
 

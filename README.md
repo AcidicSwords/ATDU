@@ -8,25 +8,27 @@ ATDU is a web app that works offline. Each wager has two sides, A and B. When yo
 2. In **Coin**, select a wager to see both sides. Skip it if it doesn’t apply or either side is unavailable. Drag the coin up past the marks and release it, or tap it and select **Flip**.
 3. Select **Next** to advance one step or **Show results** to see all the results. Select **Go to Today** to open the day.
 4. In **Today**, choose a side wherever both appear. You can change your selections until you record the day. When you’re ready to start the next day, select **Go to Coin**.
-5. Starting the next day records the current one in **Ledger**. Select an entry to see the wager as it was that day. Select a column heading to see the last recorded side and the last C entry for that wager.
+5. Starting the next day records the current one in **Ledger**. Select an entry to see the side recorded that day. Select a column heading to see the last recorded side and the last C entry for that wager.
 
 Days stay open past midnight. If you skip every wager, select **Start day** to begin without a flip. If you retire the last wager, **Record** saves the current day without starting another.
 
 ### Writing a wager
 
-The scope applies to both sides. Start X with a verb. Each repeated letter stands for the same phrase.
+The scope applies to both sides. In X, enter the words that follow “I will”. Start with a verb. The same letter stands for the same words on both sides.
 
-| Structure | Side A | Side B | What to enter |
+| Structure | Side A | Side B | Example fields in order |
 | --- | --- | --- | --- |
-| Enactment | X | Do not X | Write the action once. The app adds “Do not” on side B. |
-| Route | X through Y | X through Z | Write the action, then name two routes to the same result. |
-| Range | X at most Y | X at least Y | Write the action, including any connecting word such as “for”. Give the amount and unit together. |
-| Precedence | X before Y | X after Y | Write the action, then give a time or name another event. |
-| With/Without | X with Y | X without Y | Write the action, then name what accompanies it on side A. |
+| Enactment | I will X | I will not X | open the window |
+| Route | I will X through Y | I will X through Z | enter the hall · the east door · the west door |
+| Range | I will X at most Y | I will X at least Y | wait for · 10 minutes |
+| Precedence | I will X before Y | I will X after Y | make the call · lunch |
+| With/Without | I will X with Y | I will X without Y | read · background music |
 
-For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.
+For Route, give two ways to reach the same result. For With/Without, the action stays the same on both sides. Only what accompanies it changes.
 
-Earlier wagers written as “Do X” or “X using Y” keep their original forms, including in the editor and ledger.
+For Range, include any connecting word in X and the unit in Y. The exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.
+
+Earlier wagers keep their original wording in the editor, current day and ledger. If you switch an earlier wager to a different structure, the new revision uses the wording above.
 
 Codes use one or two letters or digits. The scope and each term can be up to 72 characters long. The editor normalizes spacing and Unicode. It flags repeated words where the fields meet the fixed wording. The examples in blank fields are never saved.
 
@@ -58,7 +60,7 @@ The assigned side is the opposite of the selected side. The second flip takes pl
 
 **Rules** includes a separate simulation. With no skips and a fixed probability *p* of choosing A whenever both sides are available, the long-run share of A is `(2 + 3p) / 7`.
 
-**Export** downloads a text file with the current wager definitions and the recorded days, newest first. It uses the same codes as the ledger. The number after `r` identifies the revision.
+**Export** downloads a text file with the current wagers, their recorded revisions and the days, newest first. Each date is the day’s start date in UTC. The number after `r` identifies the revision used that day. Older entries without a saved definition have no revision number.
 
 ### Controls
 
@@ -74,6 +76,8 @@ ATDU saves data on this device. Each browser profile keeps a separate history fo
 In **Rules**, under **Data**, select **Save backup** to download a JSON file. It includes active and retired wagers, the ledger, the current day and skips for the next day. Save any edits first. Anyone with the file can read it.
 
 To use a backup, select **Restore backup** in the same section. Choose the file and check the day and wager counts before confirming. Restoring replaces the saved data in this browser and discards open drafts across tabs. Download a backup first if you want to keep a copy of the current data. The text file from **Ledger** is for reading only.
+
+If ATDU can’t open a saved history, you can restore a backup in a separate browser profile while keeping the original data intact.
 
 `atdu3-state` in local storage holds the current wagers, day, ledger, pending results and skips for the next day. Each wager stores its code, scope, constructor, variables, revision and retirement status. The app derives both sides from those fields. Each day keeps a copy of the definitions it used.
 
