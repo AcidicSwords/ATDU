@@ -146,9 +146,12 @@ function SideContent({ wager, side }) {
   );
 }
 
+function flipLabel(entry) {
+  return markShape(entry) === "circle" ? "Circle" : "Square";
+}
+
 function markLabel(entry) {
-  if (entry.null) return "Void";
-  return `Side ${entry.side} · ${markShape(entry) === "circle" ? "Circle" : "Square"}`;
+  return entry.null ? "Void" : `Side ${entry.side} · ${flipLabel(entry)}`;
 }
 
 function LedgerMark({ entry, decorative = false }) {
@@ -591,7 +594,7 @@ function canChoose(entry) {
   return entry.mode === "O" || entry.seed;
 }
 
-// Heads and the first tails offer the same two controls. A fixed result
+// A circle and the first square offer the same two controls. A fixed result
 // always uses the current day's wording, including after an edit.
 function FixedSide({ wager, side }) {
   return (
@@ -790,6 +793,7 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results = [], sound,
               {token}
             </div>
             <div className="flip-readings" data-shape={landed ? markShape(current) : undefined}>
+              {landed && <span className="sr-only">{flipLabel(current)}</span>}
               {landed && !canChoose(current)
                 ? <FixedSide wager={wager} side={current.side} />
                 : <WagerGeometry wager={wager} />}
@@ -827,7 +831,7 @@ function DayWager({ entry, onSide, onNull }) {
   if (nulled) {
     reading = (
       <div className="null-object">
-        <strong aria-hidden="true">∅</strong>
+        <LedgerMark entry={{ null: true }} decorative />
         <span>Void</span>
       </div>
     );
@@ -853,7 +857,7 @@ function DayWager({ entry, onSide, onNull }) {
     <article
       className={nulled ? "day-wager day-wager--null" : "day-wager"}
       data-shape={nulled ? undefined : markShape(entry)}
-      aria-label={`${code} · ${wager.scope}`}
+      aria-label={`${code} · ${wager.scope}${nulled ? "" : " · " + flipLabel(entry)}`}
       tabIndex={!nulled && !side ? -1 : undefined}
     >
       <WagerIdentity wager={wager} meta={false} className="day-wager__head" />
@@ -889,6 +893,10 @@ function boundEntries(wagers, day) {
   return [...results, ...predeclaredNulls];
 }
 
+function choicesLeft(count) {
+  return count === 1 ? "1 choice left" : `${count} choices left`;
+}
+
 function TodaySurface({ wagers, day, saveDay, goCoin, goWager }) {
   if (!day) {
     const active = wagers.some((wager) => !wager.retired);
@@ -910,39 +918,34 @@ function TodaySurface({ wagers, day, saveDay, goCoin, goWager }) {
   const entries = boundEntries(wagers, day);
   const remaining = unresolvedCount(day);
   function write(code, update) {
-    const current = day.wagers[code];
-    if (!current) return;
-    haptic(10);
-    saveDay((bound) => ({
-      ...bound,
-      wagers: { ...bound.wagers, [code]: update(bound.wagers[code]) },
-    }));
+    saveDay((bound) => {
+      const entry = bound.wagers[code];
+      const next = update(entry);
+      if (next === entry) return bound;
+      haptic(10);
+      return { ...bound, wagers: { ...bound.wagers, [code]: next } };
+    });
   }
 
   function setSide(code, side) {
-    const current = day.wagers[code];
-    if (!current || !["A", "B"].includes(side) || !canChoose(current) || current.side === side) return;
-    write(code, (state) => ({ ...state, side, nulled: false }));
+    write(code, (entry) => {
+      if (entry.nulled || !canChoose(entry) || entry.side === side) return entry;
+      return { ...entry, side };
+    });
   }
 
   function setNull(code, nulled) {
-    const current = day.wagers[code];
-    if (!current || current.predeclared || current.nulled === nulled) return;
-    write(code, (state) => ({
-      ...state,
-      nulled,
-      side: nulled && canChoose(state) ? null : state.side,
-    }));
+    write(code, (entry) => {
+      if (entry.predeclared || entry.nulled === nulled) return entry;
+      return { ...entry, nulled, side: nulled && canChoose(entry) ? null : entry.side };
+    });
   }
 
   return (
     <section className="surface surface--today">
       <div className="surface-heading today-heading">
-        <div>
-          <span className="eyebrow">Today</span>
-          <h1 tabIndex={-1}>Day {day.day}</h1>
-        </div>
-        <small role="status">{remaining ? `${remaining} left` : "Ready to record"}</small>
+        <h1 tabIndex={-1}>Day {day.day}</h1>
+        <small role="status">{remaining ? choicesLeft(remaining) : "Ready to record"}</small>
       </div>
       <div className="day-board day-board--plain">
         {entries.map((entry) => (
@@ -1208,17 +1211,14 @@ function CoinSurface({ wagers, ledger, day, nextNull, snapshotId, saveNextNull, 
   const closingOnly = Boolean(day && !active.length);
   const action = closingOnly ? "Record" : allNull ? "Start day" : "Flip";
   const blocked = remaining
-    ? `${remaining} ${remaining === 1 ? "wager" : "wagers"} left on Day ${day.day}.`
+    ? `${choicesLeft(remaining)} on Day ${day.day}.`
     : "Flip unavailable";
 
   return (
     <section className="surface surface--coin">
       <div className="coin-cabinet">
         <div className="surface-heading">
-          <div>
-            <span className="eyebrow">Coin</span>
-            <h1 tabIndex={-1}>{closingOnly ? `Record Day ${day.day}` : `Prepare Day ${upcomingDayNumber}`}</h1>
-          </div>
+          <h1 tabIndex={-1}>{closingOnly ? `Record Day ${day.day}` : `Prepare Day ${upcomingDayNumber}`}</h1>
           <button className="sound-toggle" onClick={() => setSoundEnabled((value) => !value)} aria-pressed={soundEnabled}>
             <Icon name={soundEnabled ? "sound" : "mute"} />
             Sound {soundEnabled ? "on" : "off"}
@@ -1712,25 +1712,27 @@ function RuleSurface({ session, replaceData, onClose }) {
           <h2>Wagers</h2>
           <p>Give each wager a code for the ledger. In <strong>Scope</strong>, describe when the wager applies. Start <strong>X</strong> with a verb.</p>
           <StructureList />
+          <p>Method changes how you reach the same result. With/Without changes what accompanies the action.</p>
           <p>For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.</p>
           <p>Edits take effect when you start the next day. Each code keeps its history.</p>
         </article>
 
         <article className="rule-card">
           <h2>Coin</h2>
-          <p>Select a wager to see both sides. If the wager doesn’t apply or either side is unavailable, turn off <strong>Available</strong>. The wager is void for the day.</p>
+          <p>Select a wager to see both sides. If the wager doesn’t apply or either side is unavailable, turn off <strong>Available</strong>. Once the day starts, that wager stays void.</p>
           <p>Drag the coin up past the marks and release it, or tap it and select <strong>Flip</strong>. If all wagers are unavailable, select <strong>Start day</strong>.</p>
         </article>
 
         <article className="rule-card">
           <h2>Today</h2>
           <p>Today opens after the last flip. Choose a side wherever both appear. You can change your choice until the day is recorded.</p>
-          <p>If the wager no longer applies or either side becomes unavailable, select <strong>Mark unavailable</strong>. <strong>Mark available</strong> restores the original result.</p>
+          <p>If the wager no longer applies or either side becomes unavailable, select <strong>Mark unavailable</strong>. <strong>Mark available</strong> restores the original result. If both sides appear, choose again.</p>
         </article>
 
         <article className="rule-card">
           <h2>Ledger</h2>
-          <p>Starting the next day records the current one. Select a mark to read that day’s entry or a column heading to see the wager.</p>
+          <p>Days stay open past midnight. Starting the next day records the current one.</p>
+          <p>Select a mark to read that day’s entry or a column heading to see both sides of the wager.</p>
           <LedgerKey />
           <p>The shape shows the flip. The upper half is filled for A and the lower half for B. A blank cell means there was no entry.</p>
           <details className="rule-details">
@@ -1933,17 +1935,24 @@ export default function App() {
   // edits, each against its own predecessor. An intervening tab breaks
   // the chain. A Flip or Reset can never be queued.
   function saveChoice(change) {
-    const prior = choices.current;
-    const pending = prior
-      ? prior.then((base) => base && replaceState(change, null, base))
-      : replaceState(change);
+    async function apply(base) {
+      if (!base || base !== current.current || saving.current) return false;
+      // Compare with the preceding tap, even if the screen still shows
+      // the old selection. A repeated selection needs no new revision.
+      const next = change(base.state);
+      return next === base.state ? base : replaceState(() => next, null, base);
+    }
+    const pending = choices.current ? choices.current.then(apply) : apply(session);
     choices.current = pending;
     pending.then(() => { if (choices.current === pending) choices.current = null; });
     return pending;
   }
 
   function saveDay(update) {
-    return saveChoice((state) => ({ ...state, day: update(state.day) }));
+    return saveChoice((state) => {
+      const day = update(state.day);
+      return day === state.day ? state : { ...state, day };
+    });
   }
 
   function saveNextNull(update) {

@@ -45,7 +45,7 @@ A wager is void for the day if it doesn’t apply or either side is unavailable.
 
 ### Reading the ledger
 
-A circle or square records the first flip. The filled half follows the order of the readings. Side A is above and side B is below. The same shapes appear around the side letters on Today.
+A and B label the two sides. When the coin lands, a circle or square appears around each letter shown. The ledger keeps that shape and fills the upper half for A or the lower half for B.
 
 | First flip | Side A | Side B | Sides shown |
 | --- | :---: | :---: | --- |

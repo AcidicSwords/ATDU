@@ -16,9 +16,9 @@ import { readSide, snapshotWager } from "./model.js";
 //   { nulled: true, predeclared: true }
 //
 // Rules implemented:
-//   First flip — heads or tails. O and C are the original storage keys.
-//   Heads always offers both sides. The first recorded tails does too
-//   and establishes K. On subsequent tails a fair second flip picks L
+//   First flip — circle or square. O and C are the original storage keys.
+//   A circle always offers both sides. The first recorded square does too
+//   and establishes K. On later squares a fair second flip picks L
 //   or K, and the result is the opposite side.
 //   Null      — either side unavailable, or the wager not live: no memory
 //               update, no weight. The current day must be fully reconciled
@@ -62,7 +62,7 @@ export function applyEntry(mem, entry) {
 // Memory references derived from the ledger — computed, never stored.
 export function memory(ledger, code) {
   let L = null; // Last: most recent resolved side
-  let K = null; // Most recent side recorded on tails
+  let K = null; // Most recent side recorded in a square
   for (const day of ledger) {
     if (!day?.entries || typeof day.entries !== "object") throw new TypeError("Invalid Ledger Day");
     const entry = day.entries[code];
@@ -236,7 +236,7 @@ export function commitAndPrepareNight({ wagers, ledger, day, nextNull = {} }, to
 }
 
 // ── Arithmetic ────────────────────────────────────────────────────────────
-// p = P(side A | heads). π = P(side A) overall.
+// p = P(side A | circle). π = P(side A) overall.
 // π = (2 + 3p) / 7, bounded 2/7 ≤ π ≤ 5/7.
 
 export const PI_MIN = 2 / 7;
@@ -282,7 +282,7 @@ export function stats(ledger, code) {
 }
 
 // ── Simulation ────────────────────────────────────────────────────────────
-// Both on heads and on the first tails, p is the chance of choosing A.
+// On circles and on the first square, p is the chance of choosing A.
 
 export function simulate(p, steps, random = rnd) {
   if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError("Choice probability must be between 0 and 1");

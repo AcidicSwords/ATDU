@@ -445,9 +445,13 @@ test("a circle and the first square both offer two sides on landing and Today", 
     await expect(dialog).toHaveAttribute("data-phase", "load");
     const pair = dialog.locator(".flip-readings");
     await expect(pair).not.toHaveAttribute("data-shape");
+    const marker = pair.locator(".side-marker").first();
+    await expect(marker).toHaveCSS("border-top-width", "0px");
     await next.click();
     await expect(dialog).toHaveAttribute("data-phase", "land");
     await expect(pair).toHaveAttribute("data-shape", wager.code === "P" ? "circle" : "square");
+    await expect(marker).toHaveCSS("border-top-width", "1px");
+    await expect(pair).toContainText(wager.code === "P" ? "Circle" : "Square");
     await expect(dialog).not.toContainText(/Heads|Tails|reference|inver/i);
     await expect(dialog.locator(".side-copy")).toHaveText([
       "Do " + wager.variables.act, "Do not do " + wager.variables.act,
@@ -458,6 +462,9 @@ test("a circle and the first square both offer two sides on landing and Today", 
   await expect(page.locator(".today-heading h1")).toHaveText("Day 1");
   await expect(page.locator(".day-wager").first()).toHaveAttribute("data-shape", "circle");
   await expect(page.locator(".day-wager").last()).toHaveAttribute("data-shape", "square");
+  await expect(page.locator(".day-wager").first()).toHaveAccessibleName("P · On a call · Circle");
+  await expect(page.locator(".day-wager").last()).toHaveAccessibleName("R · At the venue · Square");
+  await expect(page.getByRole("status")).toHaveText("2 choices left");
   await expect(page.locator(".day-wager__head small")).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".day-wager__actions span")).toHaveText(["Choose a side", "Choose a side"]);
@@ -1166,7 +1173,7 @@ test("returning from a blocked Flip finds the unresolved Wager without choosing 
   await page.goto("./");
   const before = await stored(page);
   await page.getByRole("button", { name: "Coin", exact: true }).click();
-  await expect(page.getByText("1 wager left on Day 1.", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 choice left on Day 1.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to Today" }).press("Enter");
   const last = page.locator(".day-wager").last();
   await expect(last).toBeFocused();
@@ -1525,6 +1532,28 @@ test("same-frame choices for separate Wagers are saved in order on Today and Coi
   await page.getByRole("switch").first().evaluate((button) => { button.click(); button.click(); });
   await expect.poll(async () => (await stored(page)).revision).toBe(6);
   expect((await stored(page)).nextNull).toEqual({ E: true, R: true });
+});
+
+test("a quick reversal keeps the last choice and a void cannot be undone by a queued side tap", async ({ page }) => {
+  const wager = definition();
+  const entry = { mode: "O", side: "A", definition: snapshot(wager) };
+  await seed(page, { ...emptyState(), wagers: [wager], day: { day: 1, wagers: { X: entry } } });
+  await page.goto("./");
+  const choices = page.locator(".side-control");
+  await expect(choices.first()).toHaveAttribute("aria-pressed", "true");
+  await choices.evaluateAll(([a, b]) => { b.click(); a.click(); a.click(); });
+  await expect.poll(async () => (await stored(page)).revision).toBe(2);
+  await expect(choices.first()).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".day-wager").evaluate((card) => {
+    card.querySelector(".text-button").click();
+    card.querySelector(".side-control--b").click();
+  });
+  await page.getByRole("button", { name: "Mark available" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 choice left");
+  await expect.poll(async () => (await stored(page)).revision).toBe(4);
+  await page.reload();
+  await expect(choices).toHaveCount(2);
+  expect((await stored(page)).day.wagers.X).toMatchObject({ side: null, nulled: false });
 });
 
 test("numeric Codes follow Ledger columns in the record and live order on Today", async ({ page }) => {
