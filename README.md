@@ -14,17 +14,19 @@ Days stay open past midnight. If you skip every wager, select **Start day** to b
 
 ### Writing a wager
 
-The scope applies to both sides. Within a row, a repeated letter stands for the same term.
+The scope applies to both sides. Start X with a verb. Each repeated letter stands for the same phrase.
 
 | Structure | Side A | Side B | What to enter |
 | --- | --- | --- | --- |
-| Enactment | Do X | Do not do X | Name the activity. The app supplies “do” on both sides. |
-| Route | X through Y | X through Z | Write the result as an instruction. Name two ways to achieve it. |
+| Enactment | X | Do not X | Write the action once. The app adds “Do not” on side B. |
+| Route | X through Y | X through Z | Write the action, then name two routes to the same result. |
 | Range | X at most Y | X at least Y | Write the action, including any connecting word such as “for”. Give the amount and unit together. |
 | Precedence | X before Y | X after Y | Write the action, then give a time or name another event. |
-| With/Without | X using Y | X without using Y | Write the action, then name what to use on side A. |
+| With/Without | X with Y | X without Y | Write the action, then name what accompanies it on side A. |
 
 For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.
+
+Earlier wagers written as “Do X” or “X using Y” keep their original forms, including in the editor and ledger.
 
 Codes use one or two letters or digits. The scope and each term can be up to 72 characters long. The editor normalizes spacing and Unicode. It flags repeated words where the fields meet the fixed wording. The examples in blank fields are never saved.
 

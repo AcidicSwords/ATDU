@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { commitAndPrepareNight, memory } from "../src/engine.js";
-import { createEmptyAppState, hydrateAppState, migrateLegacyState } from "../src/model.js";
+import { createEmptyAppState, hydrateAppState, migrateLegacyState, readSide } from "../src/model.js";
 import { makeBackup, parseBackup, readState, restoreState, saveState } from "../src/storage.js";
 
 const wager = { code: "R", scope: "Scope", constructor: "NOT", variables: { act: "X" }, revision: 1, retired: false };
@@ -105,6 +105,24 @@ test("backups preserve the saved flip, earlier wording, edits and skips independ
     assert.deepEqual(restored, state);
     assert.equal(makeBackup(restored), text);
   }
+});
+
+test("a backup keeps earlier and current forms together in the ledger and the active day", () => {
+  const wagers = [
+    { ...wager, code: "A", variables: { act: "a sound check" } },
+    { ...wager, code: "B", variables: { action: "Check the lights" } },
+    { ...wager, code: "C", constructor: "USING", variables: { act: "Play", means: "a pick" } },
+    { ...wager, code: "D", constructor: "USING", variables: { act: "Play", condition: "a partner" } },
+  ];
+  const start = { ...createEmptyAppState(), wagers };
+  const { day } = commitAndPrepareNight(start, () => true);
+  for (const entry of Object.values(day.wagers)) entry.side = "B";
+  const next = flip({ state: { ...start, day }, temporary: true }, true, true, true, true);
+  const restored = parseBackup(makeBackup(next.state));
+  assert.deepEqual(restored, next.state);
+  const expected = ["Do not do a sound check", "Do not check the lights", "Play without using a pick", "Play without a partner"];
+  assert.deepEqual(wagers.map(({ code }) => readSide(restored.ledger[0].definitions[code], "B").text), expected);
+  assert.deepEqual(wagers.map(({ code }) => readSide(restored.day.wagers[code].definition, "B").text), expected);
 });
 
 test("legacy sides and entries without definitions round-trip through a backup", () => {

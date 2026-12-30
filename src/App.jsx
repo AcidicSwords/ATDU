@@ -23,6 +23,7 @@ import {
   normalizeAuthoredText,
   normalizeCode,
   sameWagerDefinition,
+  structureFor,
   variablesFromDraft,
   updateWager,
   validateWagerDraft,
@@ -79,18 +80,18 @@ function StorageNotice({ message, temporary, dismiss }) {
 
 function Reading({ wager, side }) {
   const { text, left, operator, right, symbol } = readSide(wager, side);
-  if (!text || !operator) return text;
+  if (!text || !symbol) return text;
   return (
     <>
       {left && <span data-term="X">{left}</span>}{left && " "}
-      <span className="operator">{operator}</span>{" "}
+      {operator && <><span className="operator">{operator}</span>{" "}</>}
       <span data-term={symbol}>{right}</span>
     </>
   );
 }
 
 // Show the same pair in the editor and Rules. Only the editor accepts a selection.
-function StructureList({ selected, onSelect }) {
+function StructureList({ selected, onSelect, structures = WAGER_STRUCTURES }) {
   const id = useId();
   const Row = onSelect ? "label" : "div";
   return (
@@ -101,7 +102,7 @@ function StructureList({ selected, onSelect }) {
         <span className="side-marker ink-a">A</span>
         <span className="side-marker ink-b">B</span>
       </div>
-      {WAGER_STRUCTURES.map(({ key, label, readings: [a, b] }) => (
+      {structures.map(({ key, label, readings: [a, b] }) => (
         <Row key={key} className="structure-row">
           <span className="structure-name">
             {onSelect && <input type="radio" name="structure" value={key}
@@ -218,7 +219,8 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
   const draft = { ...identity, ...fields[identity.constructor] };
   const [attempted, setAttempted] = useState(false);
   const validation = validateWagerDraft(draft, existingCodes, initial?.code);
-  const { terms } = WAGER_STRUCTURES.find(({ key }) => key === draft.constructor);
+  const structures = WAGER_STRUCTURES.map((item) => item.key === initial?.constructor ? structureFor(initial) : item);
+  const { terms } = structureFor(draft);
   // A compatibility character can expand after input. Never silently
   // bind a truncated term, even if the editor's maxLength was respected.
   const expanded = {};
@@ -314,7 +316,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
         />
       </div>
 
-      <StructureList selected={draft.constructor} onSelect={(key) => {
+      <StructureList structures={structures} selected={draft.constructor} onSelect={(key) => {
         haptic(8);
         setIdentityField("constructor", key);
         setAttempted(false);
@@ -328,7 +330,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
             enterKeyHint={key === terms.at(-1).name ? "done" : "next"}
             label={`${symbol} — ${label}`} hint={hints[symbol]} value={draft[key] ?? ""} limit={TEXT_LIMITS.term}
             error={shownError(key)} placeholder={`e.g. ${example}`}
-            autoCapitalize={symbol === "X" && draft.constructor !== "NOT" ? "sentences" : "none"}
+            autoCapitalize={symbol === "X" && !(draft.constructor === "NOT" && key === "act") ? "sentences" : "none"}
             errorId={routeError && (key === "routeA" || key === "routeB") ? routeHint : undefined}
             onChange={(value) => setTerm(key, value)}
           />
@@ -1194,7 +1196,7 @@ function CoinSurface({ wagers, ledger, day, nextNull, snapshotId, saveNextNull, 
   const closingOnly = Boolean(day && !active.length);
   const action = closingOnly ? "Record" : allNull ? "Start day" : "Flip";
   const blocked = remaining
-    ? `Finish Day ${day.day} first.`
+    ? `${remaining} ${remaining === 1 ? "wager" : "wagers"} left on Day ${day.day}.`
     : "Flip unavailable";
 
   return (
@@ -1730,8 +1732,9 @@ function RuleSurface({ session, replaceData, onClose }) {
       <div className="rule-stack">
         <article className="rule-card">
           <h2>Wagers</h2>
-          <p>Give each wager a code for the ledger. In <strong>Scope</strong>, describe when it applies. Check both sides in the preview.</p>
+          <p>Give each wager a code for the ledger. In <strong>Scope</strong>, describe when the wager applies. Start <strong>X</strong> with a verb.</p>
           <StructureList />
+          <p>In a Range wager, the exact amount satisfies both sides.</p>
           <p>Edits take effect when you start the next day. Earlier entries for the same code still count when a side is assigned.</p>
         </article>
 

@@ -20,10 +20,10 @@ function structure(key, label, fields) {
 
 export const WAGER_STRUCTURES = Object.freeze([
   structure("NOT", "Enactment", [
-    ["act", "Activity", "a test run", "Enter an activity."],
+    ["action", "Action", "Open the window", "Enter an action."],
   ]),
   structure("BIFURCATION", "Route", [
-    ["consequence", "Result", "Enter the hall", "Enter the result."],
+    ["consequence", "Action", "Enter the hall", "Enter an action."],
     ["routeA", "First route", "the east door", "Enter the first route."],
     ["routeB", "Second route", "the west door", "Enter the second route."],
   ]),
@@ -36,9 +36,19 @@ export const WAGER_STRUCTURES = Object.freeze([
     ["anchor", "Time or event", "lunch", "Enter a time or event."],
   ]),
   structure("USING", "With/Without", [
-    ["act", "Action", "Draw a circle", "Enter an action."],
-    ["means", "What to use", "a compass", "Enter what to use."],
+    ["act", "Action", "Read", "Enter an action."],
+    ["condition", "With or without what?", "background music", "Enter what to include or leave out."],
   ]),
+]);
+
+// Earlier wagers supplied a noun after “Do” or a means after “using”.
+// Their saved fields identify the original wording, including in the editor.
+const activity = structure("NOT", "Enactment", [
+  ["act", "Activity", "a test run", "Enter an activity."],
+]);
+const instrument = structure("USING", "With/Without", [
+  ["act", "Action", "Draw a circle", "Enter an action."],
+  ["means", "What to use", "a compass", "Enter what to use."],
 ]);
 
 export const TEXT_LIMITS = Object.freeze({ code: 2, scope: 72, situation: 72, term: 72, side: 168 });
@@ -73,8 +83,16 @@ function constructorOf(value) {
 }
 function variablesOf(value) { return isRecord(value?.variables) ? value.variables : isRecord(value?.schema) ? value.schema : {}; }
 
+export function structureFor(draft) {
+  const key = constructorOf(draft);
+  const source = variablesOf(draft);
+  if (key === "NOT" && (source.act ?? draft.act) != null) return activity;
+  if (key === "USING" && (source.means ?? draft.means) != null) return instrument;
+  return CONSTRUCTORS.get(key);
+}
+
 export function variablesFromDraft(draft) {
-  const structure = CONSTRUCTORS.get(constructorOf(draft));
+  const structure = structureFor(draft);
   const source = variablesOf(draft);
   const variables = {};
   for (const { name } of structure?.terms ?? []) {
@@ -88,16 +106,24 @@ export function variablesFromDraft(draft) {
 
 export const schemaFromDraft = variablesFromDraft;
 
-// A term can contain an operator, a name or an acronym. Keep its
-// original case and position in both the formula and the displayed text.
+// Lowercase the first letter of a verb after “Do not”. Preserve initialisms
+// and the symbol X. The original phrase stays in the wager.
 function sideTerms(type, v, side) {
   const b = side === "B";
   switch (type) {
-    case "NOT": return { operator: b ? "Do not do" : "Do", right: v.act, symbol: "X" };
+    case "NOT":
+      if (v.act != null) return { operator: b ? "Do not do" : "Do", right: v.act, symbol: "X" };
+      return {
+        operator: b ? "Do not" : "",
+        right: b ? v.action.replace(/^[A-Z](?=[a-z])/, (initial) => initial.toLowerCase()) : v.action,
+        symbol: "X",
+      };
     case "BIFURCATION": return { left: v.consequence, operator: "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
     case "ASYMPTOTE": return { left: v.measure, operator: b ? "at least" : "at most", right: v.reference, symbol: "Y" };
     case "PRECEDENCE": return { left: v.act, operator: b ? "after" : "before", right: v.anchor, symbol: "Y" };
-    case "USING": return { left: v.act, operator: b ? "without using" : "using", right: v.means, symbol: "Y" };
+    case "USING":
+      if (v.means != null) return { left: v.act, operator: b ? "without using" : "using", right: v.means, symbol: "Y" };
+      return { left: v.act, operator: b ? "without" : "with", right: v.condition, symbol: "Y" };
     default: return {};
   }
 }
@@ -134,7 +160,7 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
   if (!code) errors.code = "Enter a code.";
   if (code && code !== normalizeCode(originalCode) && existingCodes.some((candidate) => normalizeCode(candidate) === code)) errors.code = "That code is already in use.";
   if (!scope) errors.scope = "Specify when the wager applies.";
-  const structure = CONSTRUCTORS.get(constructor);
+  const structure = structureFor(draft);
   if (!structure) errors.constructor = "Choose a structure.";
   for (const { name, required } of structure?.terms ?? []) {
     if (!variables[name]) errors[name] = required;
