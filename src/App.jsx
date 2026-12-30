@@ -1381,7 +1381,7 @@ const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setRe
             const definition = record.definitions?.[wager.code];
             const result = entry && !entry.null ? `${coinFace(entry.mode)} · Side ${entry.side}` : "Void";
             const detail = definition && entry && !entry.null
-              ? `${readSide(definition, entry.side).text} · ${result} · Revision ${definition.revision}`
+              ? `${result} · ${readSide(definition, entry.side).text} · Revision ${definition.revision}`
               : result;
             return (
               <td key={wager.code}>
@@ -1389,7 +1389,7 @@ const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setRe
                   <button
                     className="ledger-code"
                     tabIndex={-1}
-                    aria-label={`Day ${record.day} · ${wager.code} · ${detail}`}
+                    aria-label={`${notation(entry)} · Day ${record.day} · ${wager.code}`}
                     aria-haspopup="dialog"
                     title={detail}
                     onClick={() => setReading({ record, code: wager.code })}

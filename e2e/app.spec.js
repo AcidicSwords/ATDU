@@ -1007,7 +1007,8 @@ test("a historical Ledger reading retains its Scope and revision on pointer and 
   await expect(page.getByRole("group", { name: "Ledger key" }).locator("span")).toHaveText([
     "H Heads", "T Tails", "∅ Void",
   ]);
-  await expect(buttons.first()).toHaveAccessibleName(/Day 2 .*Heads · Side B/);
+  await expect(buttons.first()).toHaveAccessibleName("HB · Day 2 · X");
+  await expect(buttons.first()).toHaveAccessibleDescription("Heads · Side B · Do not do X · Revision 1");
   await expect(buttons.last()).toHaveAttribute("title", /Tails · Side A/);
   await buttons.first().click();
   const detail = page.getByRole("dialog");
@@ -1046,7 +1047,8 @@ test("the ledger pairs faces and sides, and distinguishes a void from an empty c
   const entries = page.locator("tbody .ledger-code");
   await expect(entries).toHaveText(["∅", "HA", "TB", "HB", "TA"]);
   await expect(page.locator("tbody td:first-of-type")).toHaveText(["", "", "", "", ""]);
-  await expect(entries.first()).toHaveAccessibleName("Day 5 · Y · Void");
+  await expect(entries.first()).toHaveAccessibleName("∅ · Day 5 · Y");
+  await expect(entries.first()).toHaveAccessibleDescription("Void");
   await entries.first().click();
   await expect(page.getByRole("dialog")).toContainText("Day 5 · Void");
   await expect(page.getByRole("dialog").locator(".side-copy")).toHaveCount(0);
