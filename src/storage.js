@@ -1,6 +1,7 @@
 import {
   createEmptyAppState, hydrateAppState, migrateLegacyState, normalizeCode, parseStored, STORAGE_KEYS,
 } from "./model.js";
+import { memory } from "./engine.js";
 
 const key = STORAGE_KEYS.state;
 
@@ -72,6 +73,46 @@ function checked(value, history = []) {
   return state;
 }
 
+// A backup is a complete snapshot. Unlike migration, restoring one must
+// never depend on filling in missing fields or discarding invalid data.
+function matchesSnapshot(value, snapshot) {
+  if (value === snapshot) return typeof value !== "number" || Number.isSafeInteger(value);
+  if (!value || !snapshot || typeof value !== "object" || typeof snapshot !== "object" ||
+      Array.isArray(value) !== Array.isArray(snapshot)) return false;
+  const keys = Object.keys(snapshot);
+  return keys.length === Object.keys(value).length &&
+    keys.every((key) => Object.hasOwn(value, key) && matchesSnapshot(value[key], snapshot[key]));
+}
+
+function backupState(value) {
+  const state = checked(value);
+  if (!matchesSnapshot(value, state)) throw new Error("Invalid backup data");
+  const closingDay = state.pendingReveal?.closingDay;
+  if (closingDay != null && closingDay !== state.ledger.at(-1)?.day) throw new Error("Invalid closing Day");
+  for (const [code, entry] of Object.entries(state.day?.wagers ?? {})) {
+    if (state.pendingReveal && ((entry.side && (entry.mode === "O" || entry.seed)) ||
+        (entry.nulled && !entry.predeclared))) throw new Error("Invalid pending result");
+    if (entry.seed && memory(state.ledger, code).K) throw new Error("Invalid first C entry");
+    // Older Days can lack a reference. When one is present it must
+    // describe the recorded Side it points to.
+    if (!entry.reference && !entry.referenceSide) continue;
+    const prior = memory(state.ledger, code);
+    if (entry.mode !== "C" || entry.seed || !prior.K || !entry.reference ||
+        prior[entry.reference] !== entry.referenceSide) throw new Error("Invalid reference");
+  }
+  return state;
+}
+
+export function makeBackup(state) {
+  return JSON.stringify({ format: "ATDU", version: 1, state: backupState(state) });
+}
+
+export function parseBackup(text) {
+  const file = JSON.parse(text);
+  if (file?.format !== "ATDU" || file.version !== 1) throw new Error("Unsupported backup");
+  return backupState(file.state);
+}
+
 function cleared(revision) {
   return { raw: null, state: { ...createEmptyAppState(), revision } };
 }
@@ -80,9 +121,13 @@ export function readState(previous) {
   const raw = localStorage.getItem(key);
   if (previous && previous.raw === raw) return previous;
   if (raw !== null) {
-    const state = checked(parseStored(raw, null));
+    const value = parseStored(raw, null);
+    const state = checked(value);
     if (previous && state.revision < previous.state.revision) throw new Error("Older ATDU state");
-    return { raw, state };
+    const { restoreRevision } = value;
+    if (restoreRevision !== undefined && (!Number.isSafeInteger(restoreRevision) ||
+        restoreRevision < 1 || restoreRevision > state.revision)) throw new Error("Invalid restore revision");
+    return { raw, state, restoreRevision };
   }
   if (previous) return cleared(previous.state.revision);
   const { legacyWagers, legacyLedger, legacyDay, legacyNextNull } = STORAGE_KEYS;
@@ -155,18 +200,32 @@ async function reserve(base, revision, write) {
   });
 }
 
+// Local metadata stays out of backups. Keep the last replacement visible
+// even to a sleeping tab that resumes several edits after a restore or reset.
+function snapshot(state, restoreRevision) {
+  return { state, restoreRevision, raw: JSON.stringify({ ...state, restoreRevision }) };
+}
+
 // Run the change (in particular, any Coin draws) only after the caller's
 // exact starting state is current. A losing tab gets null, never a retry.
 export function saveState(base, change) {
   const revision = base.state.revision + 1;
   function write() {
     const value = change(base.state);
-    const history = isEmptyState(value) ? [] : base.state.ledger;
-    const state = checked({ ...value, revision }, history);
-    return { state, raw: JSON.stringify(state) };
+    const reset = isEmptyState(value);
+    const state = checked({ ...value, revision }, reset ? [] : base.state.ledger);
+    return snapshot(state, reset ? revision : base.restoreRevision);
   }
   if (base.temporary) return { ...write(), temporary: true };
   return reserve(base, revision, write);
+}
+
+export async function restoreState(base, value) {
+  if (base.temporary) throw new Error("Restoring a backup requires storage");
+  const revision = base.state.revision + 1;
+  if (!Number.isSafeInteger(revision)) throw new Error("Invalid revision");
+  const state = backupState(value);
+  return reserve(base, revision, () => snapshot({ ...state, revision }, revision));
 }
 
 export async function startSession() {

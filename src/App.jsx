@@ -12,7 +12,9 @@ import {
   simulate,
   unresolvedCount,
 } from "./engine.js";
-import { isEmptyState, readState, saveState, startSession, watchState } from "./storage.js";
+import {
+  isEmptyState, makeBackup, parseBackup, readState, restoreState, saveState, startSession, watchState,
+} from "./storage.js";
 import {
   createEmptyAppState,
   readSide,
@@ -343,7 +345,11 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
           </div>
         </div>
 
-        {stale ? <p className="form-status" role="alert">This wager changed in another tab. Close the editor to see the saved version.</p> : null}
+        {stale ? (
+          <p className="form-status" role="alert">This wager changed in another tab. Close the editor to see the saved version.</p>
+        ) : initial && (
+          <p className="form-status">Use a new code to start a separate history.</p>
+        )}
         <div className="builder__actions">
           {onCancel && <button type="button" className="button button--quiet" onClick={onCancel}>Cancel</button>}
           <button type="submit" className="button button--primary" disabled={unchanged || stale}>
@@ -1441,18 +1447,11 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
   }
 
   function downloadLedger() {
-    const text = exportText(wagers, ledger);
-    const blob = new Blob([text], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "atdu-ledger.txt";
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadFile(exportText(wagers, ledger), "text/plain", "atdu-ledger.txt");
   }
 
   if (!ledger.length) {
-    const destination = initialView({ wagers, day });
+    const destination = day && reconciled(day) ? "coin" : initialView({ wagers, day });
     return (
       <section className="surface surface--ledger">
         <div className="empty-state">
@@ -1604,14 +1603,119 @@ function runSimulation() {
   return { simulation, chain };
 }
 
-function RuleSurface({ onReset, onClose, snapshotId }) {
-  const [{ simulation, chain }, setRun] = useState(runSimulation);
+function downloadFile(text, type, name) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function SaveBackup({ state }) {
+  const [error, setError] = useState(false);
+  function save() {
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      downloadFile(makeBackup(state), "application/json", `atdu-${date}.json`);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <>
+      <button className="button button--quiet" onClick={save}>Save backup</button>
+      {error && <p role="alert">ATDU couldn’t create the backup.</p>}
+    </>
+  );
+}
+
+function DataControls({ session, replaceData }) {
+  const picker = useRef(null);
   const confirmation = useRef(null);
-  // Confirmation belongs to the snapshot that was on screen. Close the
-  // native dialog so focus returns to its trigger if another tab changes it.
+  const [request, setRequest] = useState(null);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  const active = request?.id === session.id;
+  const backup = request?.backup;
+
+  // A file selection and its confirmation belong to the same saved copy.
   useLayoutEffect(() => {
-    if (confirmation.current.open) confirmation.current.close();
-  }, [snapshotId]);
+    if (!active) return;
+    const dialog = confirmation.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [active]);
+
+  async function readBackup(event) {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    input.value = "";
+    if (!file || reading || active) return;
+    // Bound the file read before allocating a string and parsing the history.
+    if (file.size > 32 * 1024 * 1024) {
+      setError("This file is too large. Choose an ATDU backup under 32 MB.");
+      return;
+    }
+    setError("");
+    setReading(true);
+    try {
+      const text = await file.text();
+      if (input === picker.current) setRequest({ id: session.id, backup: parseBackup(text) });
+    } catch {
+      if (input === picker.current) setError("ATDU couldn’t read this file. Choose an ATDU backup (.json).");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  return (
+    <article className="rule-card data-controls">
+      <h2>Data</h2>
+      <p>{session.temporary
+        ? "Enable browser storage to restore a backup."
+        : "A backup includes your saved wagers, today’s results and the ledger."}</p>
+      <div className="data-actions">
+        <SaveBackup state={session.state} />
+        <input key={session.id} ref={picker} type="file" accept=".json,application/json" hidden onChange={readBackup} />
+        <button className="button button--quiet" disabled={session.temporary || reading}
+          onClick={() => picker.current.click()}>Restore backup</button>
+        <button className="text-button" aria-haspopup="dialog" disabled={reading}
+          onClick={() => setRequest({ id: session.id })}>Delete all data</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <dialog className="app-dialog" ref={confirmation} aria-labelledby="data-heading"
+        aria-describedby={backup ? "backup-summary backup-warning" : undefined}
+        onCancel={(event) => { event.preventDefault(); setRequest(null); }}
+        onClick={(event) => { if (event.target === confirmation.current) setRequest(null); }}>
+        <div>
+          {backup ? (
+            <>
+              <h2 id="data-heading">Restore this backup?</h2>
+              <p id="backup-summary">
+                {backup.day && `Day ${backup.day.day} · `}
+                {backup.wagers.length} {backup.wagers.length === 1 ? "wager" : "wagers"} ·{" "}
+                {backup.ledger.length} recorded {backup.ledger.length === 1 ? "day" : "days"}
+              </p>
+              <p id="backup-warning">This replaces the saved data in this browser and discards unsaved edits in all ATDU tabs.</p>
+            </>
+          ) : <h2 id="data-heading">Delete all wagers, today’s results and the ledger from this browser?</h2>}
+          <div className="reset-actions">
+            <button className="button button--quiet" onClick={() => setRequest(null)}>Cancel</button>
+            <button className="button button--danger" onClick={() => {
+              setRequest(null);
+              replaceData(backup);
+            }}>{backup ? "Restore" : "Delete all data"}</button>
+          </div>
+        </div>
+      </dialog>
+    </article>
+  );
+}
+
+function RuleSurface({ session, replaceData, onClose }) {
+  const [{ simulation, chain }, setRun] = useState(runSimulation);
 
   const position = (value) => `${value * 100}%`;
   const percent = (value) => `${Math.round(value * 100)}%`;
@@ -1628,7 +1732,7 @@ function RuleSurface({ onReset, onClose, snapshotId }) {
           <h2>Wagers</h2>
           <p>Give each wager a code for the ledger. In <strong>Scope</strong>, describe when it applies. Check both sides in the preview.</p>
           <StructureList />
-          <p>Edits take effect when you start the next day.</p>
+          <p>Edits take effect when you start the next day. Earlier entries for the same code still count when a side is assigned.</p>
         </article>
 
         <article className="rule-card">
@@ -1703,19 +1807,7 @@ function RuleSurface({ onReset, onClose, snapshotId }) {
           </div>
         </details>
 
-        <div className="rule-danger">
-          <button className="text-button" aria-haspopup="dialog" onClick={() => confirmation.current.showModal()}>Delete all data</button>
-          <dialog className="app-dialog" ref={confirmation} aria-labelledby="reset-heading"
-            onClick={(event) => { if (event.target === confirmation.current) confirmation.current.close(); }}>
-            <div>
-              <h2 id="reset-heading">Delete all wagers, today’s results and the ledger from this browser?</h2>
-              <div className="reset-actions">
-                <button className="button button--quiet" onClick={() => confirmation.current.close()}>Cancel</button>
-                <button className="button button--danger" onClick={() => { confirmation.current.close(); onReset(); }}>Delete all data</button>
-              </div>
-            </div>
-          </dialog>
-        </div>
+        <DataControls session={session} replaceData={replaceData} />
       </div>
     </section>
   );
@@ -1730,8 +1822,8 @@ const NAVIGATION = [
 
 function initialView(state) {
   if (state.pendingReveal) return "coin";
-  if (state.day && !reconciled(state.day)) return "today";
-  if (!state.wagers.some((wager) => !wager.retired) && !state.day) return "wager";
+  if (state.day) return "today";
+  if (!state.wagers.some((wager) => !wager.retired)) return "wager";
   return "coin";
 }
 
@@ -1753,7 +1845,6 @@ export default function App() {
   // A draft survives a visit to another surface. Only Save writes a wager.
   const [builder, setBuilder] = useState(null);
   const draftScroll = useRef(0);
-  const handoff = useRef(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const main = useRef(null);
   const returnGrip = useRef(false);
@@ -1765,15 +1856,22 @@ export default function App() {
   const saving = useRef(false);
   const choices = useRef(null);
 
-  const cancelHandoff = useCallback(() => {
-    window.clearTimeout(handoff.current?.timer);
-    handoff.current = null;
-  }, []);
-
   const adopt = useCallback((snapshot) => {
     // A different copy can carry the same revision, for example after an
     // older build writes. A grip or Reset belongs to the exact visible copy.
-    const next = { ...snapshot, id: (current.current?.id ?? 0) + 1 };
+    const before = current.current;
+    const next = { ...snapshot, id: (before?.id ?? 0) + 1 };
+    // Start from the saved day on first load, restore or reset. A draft
+    // from the previous history can have the same code and revision.
+    if (!before || before.restoreRevision !== next.restoreRevision || isEmptyState(next.state)) {
+      draftScroll.current = rulesScroll.current = 0;
+      returnGrip.current = resumeToday.current = false;
+      setBuilder(null);
+      setRulesOpen(false);
+      setView(initialView(next.state));
+    } else if (before.event && next.state.day && !next.state.pendingReveal) {
+      setView((view) => view === "coin" ? "today" : view);
+    }
     current.current = next;
     setSession(next);
     setMessage("");
@@ -1786,21 +1884,13 @@ export default function App() {
     try {
       const next = readState(before);
       if (next === before) return;
-      cancelHandoff();
       returnGrip.current = Boolean(document.activeElement?.closest(".coin-toss"));
-      adopt({ ...next, event: savedTicket(next.state, "held") });
-      if (isEmptyState(next.state)) {
-        setBuilder(null);
-        setRulesOpen(false);
-        setView("wager");
-        draftScroll.current = rulesScroll.current = 0;
-      } else if (before.event && !next.state.pendingReveal) {
-        setView((view) => view === "coin" ? "today" : view);
-      }
+      const savedResults = next.restoreRevision === next.state.revision;
+      adopt({ ...next, event: savedTicket(next.state, savedResults ? "settle" : "held") });
     } catch {
       setMessage("ATDU couldn’t read the saved data. No changes were made.");
     }
-  }, [adopt, cancelHandoff]);
+  }, [adopt]);
 
   useEffect(() => {
     let active = true;
@@ -1808,7 +1898,6 @@ export default function App() {
     startSession().then((first) => {
       if (!active) return;
       adopt({ ...first, event: savedTicket(first.state, "settle") });
-      setView(initialView(first.state));
       refresh();
     }).catch(() => {
       if (active) setMessage("ATDU couldn’t read the saved data. No changes were made.");
@@ -1821,13 +1910,13 @@ export default function App() {
 
   // Each action belongs to the state that was visible when it was taken.
   // Never replay it on top of a different Day, Wager or availability.
-  async function replaceState(change, reveal, base = session) {
+  async function applyWrite(base, write, reveal) {
     if (saving.current || base !== current.current) return false;
     saving.current = true;
     setMessage("");
     let conflict = false;
     try {
-      const next = await saveState(base, change);
+      const next = await write();
       if (!next) {
         conflict = true;
         return false;
@@ -1850,6 +1939,10 @@ export default function App() {
     }
   }
 
+  function replaceState(change, reveal, base = session) {
+    return applyWrite(base, () => saveState(base, change), reveal);
+  }
+
   function saveWagers(wagers) {
     return replaceState((state) => ({ ...state, wagers }));
   }
@@ -1867,14 +1960,8 @@ export default function App() {
     return pending;
   }
 
-  async function saveDay(update) {
-    cancelHandoff();
-    const pending = {};
-    handoff.current = pending;
-    const saved = await saveChoice((state) => ({ ...state, day: update(state.day) }));
-    if (saved && pending === handoff.current && reconciled(saved.state.day)) {
-      pending.timer = window.setTimeout(() => navigate("coin"), 360);
-    }
+  function saveDay(update) {
+    return saveChoice((state) => ({ ...state, day: update(state.day) }));
   }
 
   function saveNextNull(update) {
@@ -1902,7 +1989,8 @@ export default function App() {
 
   async function acknowledgeReveal() {
     if (session.state.pendingReveal) {
-      if (!await replaceState((state) => ({ ...state, pendingReveal: null }))) return;
+      const saved = await replaceState((state) => ({ ...state, pendingReveal: null }));
+      if (saved !== current.current) return;
     } else {
       // Recording the last day leaves no pending results.
       adopt({ ...session, event: null });
@@ -1910,12 +1998,9 @@ export default function App() {
     navigate(session.state.day ? "today" : "ledger");
   }
 
-  async function reset() {
-    if (!await replaceState(createEmptyAppState)) return;
-    setBuilder(null);
-    draftScroll.current = rulesScroll.current = 0;
-    setRulesOpen(false);
-    setView("wager");
+  function replaceData(backup) {
+    if (!backup) return replaceState(createEmptyAppState);
+    return applyWrite(session, () => restoreState(session, backup), () => savedTicket(backup, "settle"));
   }
 
   // A changed commitment disarms the old grip. Keep a keyboard user on
@@ -1943,11 +2028,9 @@ export default function App() {
     } else if (rulesOpen || document.activeElement === document.body) {
       (main.current?.querySelector(".surface:not([hidden]) h1[tabindex]") || main.current)?.focus({ preventScroll: true });
     }
-    return cancelHandoff;
-  }, [view, visibleDay, rulesOpen, cancelHandoff]);
+  }, [view, visibleDay, rulesOpen, session?.restoreRevision]);
 
   function navigate(destination) {
-    cancelHandoff();
     if (view === destination && !rulesOpen) {
       window.scrollTo(0, 0);
       return;
@@ -1963,8 +2046,13 @@ export default function App() {
     setRulesOpen(false);
   }
 
-  const notice = <StorageNotice message={message} temporary={session?.temporary}
-    dismiss={session && !event ? () => setMessage("") : null} />;
+  const notice = (
+    <>
+      <StorageNotice message={message} temporary={session?.temporary}
+        dismiss={session && !event ? () => setMessage("") : null} />
+      {message && event && session.state.pendingReveal && <SaveBackup state={session.state} />}
+    </>
+  );
   if (!session || !view) return message ? (
     <main className="app-main">
       <div className="empty-state">
@@ -1977,8 +2065,7 @@ export default function App() {
   const { wagers, ledger, day, nextNull } = session.state;
 
   return (
-    <div className="app-shell" onPointerDownCapture={cancelHandoff} onKeyDown={(event) => {
-      if (event.key === "Tab") cancelHandoff();
+    <div className="app-shell" onKeyDown={(event) => {
       if (rulesOpen && event.key === "Escape" && !event.target.closest("dialog")) {
         closeRules();
       }
@@ -2017,8 +2104,8 @@ export default function App() {
 
       <main className="app-main" ref={main} tabIndex={-1} onFocus={revealFocus}>
         {!event && notice}
-        {rulesOpen && <RuleSurface snapshotId={session.id} onReset={reset} onClose={closeRules} />}
-        <div hidden={rulesOpen}>
+        {rulesOpen && <RuleSurface session={session} replaceData={replaceData} onClose={closeRules} />}
+        <div hidden={rulesOpen} key={session.restoreRevision}>
           {(view === "wager" || builder) && (
             <WagerSurface
               wagers={wagers} ledger={ledger} saveWagers={saveWagers} day={day} goCoin={() => navigate("coin")}

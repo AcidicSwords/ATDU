@@ -63,9 +63,8 @@ test("an older Today cannot unrecord a Day or replace the next one", async ({ pa
   await bind(page);
   await flip(page);
   await side(page, "A").click();
-  await button(page, "Lift coin").waitFor();
+  await button(page, "Go to Coin").click();
   const older = await secondTab(context, true);
-  await button(older, "Today").click();
   await expect(side(older, "A")).toHaveAttribute("aria-pressed", "true");
   await flip(page);
   const saved = await state(page);
@@ -260,7 +259,8 @@ test("a rejected write keeps the draft, Ticket and Today at their last saved ste
   expect((await state(page)).day).toEqual(ticket.day);
   await page.evaluate(() => window.restoreWrites());
   await side(page, "B").click();
-  await expect(button(page, "Lift coin")).toBeVisible();
+  await expect(side(page, "B")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Go to Coin")).toBeVisible();
   expect((await state(page)).day.wagers.R.side).toBe("B");
   expect(await draws(page)).toBe(1);
 });

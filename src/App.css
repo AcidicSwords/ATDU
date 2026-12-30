@@ -1458,8 +1458,14 @@ button.memory-slot:active { background: var(--metal); }
 .simulation__track :is(.simulation__observed, .simulation__expected) { transform: translateX(-50%); }
 p.simulation__legend { display: flex; margin: 0; align-items: center; gap: 10px; font-size: .875rem; }
 .simulation__legend i:last-child { margin-left: 18px; }
-.rule-danger { border-top: 1px solid var(--line); padding-block: 20px; text-align: right; }
-.rule-danger > button { color: var(--danger); }
+.data-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.data-actions .text-button { color: var(--danger); margin-left: auto; }
+.data-controls [role="alert"] { color: var(--danger); }
+.event-stage--settle .storage-notice + .button { margin-top: 12px; }
+@media (max-width: 540px) {
+  .data-actions .button { flex: 1 1 8rem; padding-inline: 10px; }
+  .data-actions .text-button { flex-basis: 100%; }
+}
 .reset-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 .button--danger { background: var(--danger); color: var(--metal); }
 
