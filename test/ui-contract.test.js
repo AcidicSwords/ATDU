@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { FLIP_MS, rotationAt } from "../src/coin/mechanics.js";
 
 const appUrl = new URL("../src/App.jsx", import.meta.url);
 const cssUrl = new URL("../src/App.css", import.meta.url);
@@ -26,11 +27,11 @@ test("startup routing follows pending receipt, active Wagers, and reconciliation
   assert.match(source, /state\.day && !reconciled\(state\.day\)[\s\S]*?return "today"/);
 });
 
-test("Wager composition uses Scope, canonical variables, and Bind", async () => {
+test("The editor previews both sides and saves one set of variables", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /label="Scope"/);
-  assert.match(source, /Active only while both readings are available\./);
-  assert.match(source, /"Bind Wager"/);
+  assert.match(source, /<WagerGeometry wager=\{preview\}/);
+  assert.match(source, /"Save changes" : "Save wager"/);
   assert.match(source, /variables: variablesFromDraft\(draft\)/);
   assert.doesNotMatch(source, /placeholder="(morning|work|exercise|email|friend)/i);
 });
@@ -55,7 +56,7 @@ test("v3 state owns one authoritative storage key and legacy read keys", async (
   assert.match(storage, /localStorage\.setItem\(key, saved\.raw\)/);
 });
 
-test("nightly semantics persist before theatrical state is shown", async () => {
+test("the day is saved before results appear", async () => {
   const source = await readFile(appUrl, "utf8");
   const engine = await readFile(engineUrl, "utf8");
   assert.match(engine, /export function commitAndPrepareNight/);
@@ -64,53 +65,56 @@ test("nightly semantics persist before theatrical state is shown", async () => {
   assert.match(source, /return replaceState\(\(state\) => \{\s*night = commitAndPrepareNight\(state\)/);
 });
 
-test("refresh resumes at the fixed Tomorrow Ticket without rerolling", async () => {
+test("refresh opens saved results without another draw", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /savedTicket\(first.state, "settle"\)/);
   assert.match(source, /savedTicket\(next.state, "held"\)/);
   assert.match(source, /acknowledgeReveal\(\)/);
 });
 
-test("Today is plain and final reconciliation routes automatically to Coin", async () => {
+test("the last selection in Today returns to Coin", async () => {
   const source = await readFile(appUrl, "utf8");
   const today = source.slice(source.indexOf("function TodaySurface"), source.indexOf("function NextDayPreflight"));
-  assert.match(today, /you decide/i);
-  assert.match(today, /Coin’s decisions are already fixed/);
   assert.match(today, /saveDay\(\(bound\) =>/);
   assert.match(source, /reconciled\(saved.state.day\)\)[\s\S]*?navigate\("coin"\)/);
-  assert.doesNotMatch(today, /spin|jackpot|reward|streak/i);
 });
 
-test("operational Coin language is plain while channel terms remain exact elsewhere", async () => {
+test("the flip, saved results and Today use the same wager and available sides", async () => {
   const source = await readFile(appUrl, "utf8");
-  const event = source.slice(source.indexOf("function FlipEvent"), source.indexOf("function DayWager"));
-  assert.match(event, /You decide/);
-  assert.match(event, /Coin decide/);
-  assert.match(source, /You decide the first Side for the Coin/);
-  assert.match(event, /<DayWager key=\{entry.code\} entry=\{entry\} ticket/);
-  assert.match(source, /meta=\{decision\(entry\)\}/);
-  assert.doesNotMatch(event, /coin-decided/i);
-  assert.doesNotMatch(event, />Open condition|>Constrained condition|Environmental condition|>Agent</);
-  const ledger = source.slice(source.indexOf("function LedgerSurface"), source.indexOf("const SIMULATION_POLICIES"));
-  assert.match(ledger, /Open/);
-  assert.match(ledger, /Constrained/);
+  const live = source.slice(source.indexOf("function canChoose"), source.indexOf("function orderedCodes"));
+  assert.match(live, /entry\.mode === "O" \|\| entry\.seed/);
+  assert.match(live, /<DayWager key=\{entry.code\} entry=\{entry\} ticket/);
+  assert.match(live, /<FixedSide wager=\{wager\} side=\{current.side\}/);
+  assert.match(live, /<FixedSide wager=\{wager\} side=\{side\}/);
+  assert.doesNotMatch(live, /referenceSide|\.reference\b|MemorySlot|inversion|decides?|>Constrained/i);
 });
 
-test("each reel exposes only its two mutually exclusive stops", async () => {
+test("a toss shows both sides until it lands", async () => {
   const source = await readFile(appUrl, "utf8");
-  assert.match(source, /const CONDITION_STOPS = \["YOU", "COIN"\]/);
-  assert.match(source, /const REFERENCE_STOPS = \["LAST SIDE", "LAST CONSTRAINED SIDE"\]/);
-  for (const stops of ["CONDITION_STOPS", "REFERENCE_STOPS"]) {
-    assert.equal(source.split(`options={${stops}}`).length - 1, 1);
+  const reveal = source.slice(source.indexOf("function FlipEvent"), source.indexOf("function LedgerTape"));
+  assert.match(reveal, /landed && !canChoose\(current\)\s*\? <FixedSide/);
+  assert.match(reveal, /landed && <strong className="flip-either">Either side/);
+  assert.match(reveal, /<WagerGeometry wager=\{wager\}/);
+  assert.match(reveal, /landed \|\| \(turning && !reducedMotion\) \? Number\(current.mode === "C"\) : startFace/);
+});
+
+test("either face launches identically and lands on the saved result at every pace", () => {
+  for (const duration of [FLIP_MS, FLIP_MS * .65, FLIP_MS * .26]) {
+    for (const from of [0, 1]) {
+      for (const to of [0, 1]) {
+        let angle = rotationAt(0, duration, from, to);
+        assert.equal(angle, from);
+        for (let frame = 1; frame <= 100; frame++) {
+          const t = frame / 100;
+          const next = rotationAt(t, duration, from, to);
+          if (t <= .5) assert.equal(next, rotationAt(t, duration, from, 1 - to));
+          assert.ok(next > angle);
+          angle = next;
+        }
+        assert.equal(angle % 2, to);
+      }
+    }
   }
-});
-
-test("neither Coin reveals its realized stop before spinning", async () => {
-  const source = await readFile(appUrl, "utf8");
-  assert.match(source, /conditionDisplay = phase === "load" \? "READY" : gateValue/);
-  assert.match(source, /referenceDisplay = \["reference-spin"[\s\S]*?\? referenceValue\s*: "READY"/);
-  assert.doesNotMatch(source, /value=\{gateValue\}/);
-  assert.doesNotMatch(source, /value=\{referenceValue\}/);
 });
 
 test("the Coin gesture remains physical, keyboard operable, guarded, and skippable", async () => {
@@ -119,17 +123,18 @@ test("the Coin gesture remains physical, keyboard operable, guarded, and skippab
   assert.match(source, /onPointerDown/);
   assert.match(source, /\["Enter", " "\]/);
   assert.match(source, /if \(event \|\| saving\.current\) return/);
-  assert.match(source, /Show ticket/);
+  assert.match(source, /Show results/);
   assert.match(source, /prefers-reduced-motion: reduce/);
 });
 
-test("Null before Coin bypasses generation and Null today remains neutral", async () => {
+test("skipping before and after a flip preserves the two distinct behaviors", async () => {
   const source = await readFile(appUrl, "utf8");
   const engine = await readFile(engineUrl, "utf8");
   assert.match(engine, /const liveCodes = codes\.filter/);
   assert.match(engine, /mode: null,[\s\S]*predeclared: true/);
-  assert.match(source, /Null today/);
-  assert.match(source, /Null before Coin/);
+  assert.match(source, /Skip today/);
+  assert.match(source, /!ticket && !predeclared &&/);
+  assert.match(source, /Undo skip/);
   assert.doesNotMatch(source, /failed|refused|disobeyed/i);
 });
 
@@ -170,17 +175,18 @@ test("Ledger stays newest-first and preserves compact codes", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /\[\.\.\.ledger\]\.sort\(\(left, right\) => right\.day - left\.day\)/);
   assert.match(source, /notation\(entry\)/);
-  assert.match(source, /Last Constrained Side/);
+  assert.match(source, /Last C entry/);
 });
 
 test("Rules retain both fair distributions, the chain, and convergence", async () => {
   const source = await readFile(appUrl, "utf8");
   const rules = source.slice(source.indexOf("function RuleSurface"), source.indexOf("const NAVIGATION"));
-  assert.match(rules, /Condition Coin/);
-  assert.match(rules, /Coin as agent/);
-  assert.match(rules, /½ Open · ½ Constrained/);
-  assert.match(rules, /Chain convergence across five Open policies/);
-  assert.match(rules, /Null/);
+  assert.match(rules, /<summary>How sides are assigned<\/summary>/);
+  assert.match(rules, /O and C are equally likely/);
+  assert.match(rules, /second fair flip/);
+  assert.equal(rules.match(/<FairDistribution/g).length, 2);
+  assert.match(rules, /<summary>Simulation<\/summary>/);
+  assert.match(rules, /2\/7 to 5\/7/);
   assert.doesNotMatch(rules, /success rate|adherence|winning Side|streak|recommendation/i);
 });
 

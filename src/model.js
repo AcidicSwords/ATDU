@@ -8,15 +8,41 @@ export const STORAGE_KEYS = Object.freeze({
   legacyNextNull: "atdu2-n",
 });
 
+// Field order gives each term its letter. Read the symbolic pair through
+// the same grammar as a saved wager, without putting examples in the draft.
+function structure(key, label, fields) {
+  const terms = fields.map(([name, label, example, required], i) =>
+    Object.freeze({ name, label, example, required, symbol: "XYZ"[i] }));
+  const symbols = Object.fromEntries(terms.map(({ name, symbol }) => [name, symbol]));
+  const readings = ["A", "B"].map((side) => joinTerms(sideTerms(key, symbols, side)));
+  return Object.freeze({ key, label, terms: Object.freeze(terms), readings: Object.freeze(readings) });
+}
+
 export const WAGER_STRUCTURES = Object.freeze([
-  Object.freeze({ key: "NOT", form: "DO X / DO NOT DO X", label: "Enactment", description: "One shared act; enactment or positive non-enactment." }),
-  Object.freeze({ key: "BIFURCATION", form: "X THROUGH Y / X THROUGH Z", label: "Route", description: "One shared consequence; two distinct routes." }),
-  Object.freeze({ key: "ASYMPTOTE", form: "X AT MOST Y / X AT LEAST Y", label: "Range", description: "One shared measure; two orientations around one reference." }),
-  Object.freeze({ key: "PRECEDENCE", form: "X BEFORE Y / X AFTER Y", label: "Precedence", description: "One shared event; two orientations around one anchor." }),
+  structure("NOT", "Enactment", [
+    ["act", "Activity", "a test run", "Enter an activity."],
+  ]),
+  structure("BIFURCATION", "Route", [
+    ["consequence", "Result", "Enter the hall", "Enter the result."],
+    ["routeA", "First route", "the east door", "Enter the first route."],
+    ["routeB", "Second route", "the west door", "Enter the second route."],
+  ]),
+  structure("ASYMPTOTE", "Range", [
+    ["measure", "Action", "Wait for", "Enter an action."],
+    ["reference", "Amount", "10 minutes", "Enter an amount."],
+  ]),
+  structure("PRECEDENCE", "Precedence", [
+    ["act", "Action", "Make the call", "Enter an action."],
+    ["anchor", "Time or event", "lunch", "Enter a time or event."],
+  ]),
+  structure("USING", "With/Without", [
+    ["act", "Action", "Draw a circle", "Enter an action."],
+    ["means", "What to use", "a compass", "Enter what to use."],
+  ]),
 ]);
 
 export const TEXT_LIMITS = Object.freeze({ code: 2, scope: 72, situation: 72, term: 72, side: 168 });
-const CONSTRUCTORS = new Set(WAGER_STRUCTURES.map(({ key }) => key));
+const CONSTRUCTORS = new Map(WAGER_STRUCTURES.map((item) => [item.key, item]));
 
 function isRecord(value) { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 function positiveInteger(value, fallback = 1) { return Number.isInteger(value) && value > 0 ? value : fallback; }
@@ -48,42 +74,53 @@ function constructorOf(value) {
 function variablesOf(value) { return isRecord(value?.variables) ? value.variables : isRecord(value?.schema) ? value.schema : {}; }
 
 export function variablesFromDraft(draft) {
-  const constructor = constructorOf(draft);
+  const structure = CONSTRUCTORS.get(constructorOf(draft));
   const source = variablesOf(draft);
-  const read = (key, fallbackKey = key) => normalizeAuthoredText(source[key] ?? draft?.[fallbackKey]);
-  if (constructor === "NOT") return { act: read("act") };
-  if (constructor === "BIFURCATION") return { consequence: read("consequence"), routeA: read("routeA"), routeB: read("routeB") };
-  if (constructor === "ASYMPTOTE") return {
-    measure: read("measure"),
-    reference: normalizeAuthoredText(source.reference ?? source.boundary ?? draft?.reference ?? draft?.boundary),
-  };
-  if (constructor === "PRECEDENCE") return { act: read("act"), anchor: read("anchor") };
-  return {};
+  const variables = {};
+  for (const { name } of structure?.terms ?? []) {
+    // Early Range drafts called the reference "boundary".
+    variables[name] = normalizeAuthoredText(name === "reference"
+      ? source.reference ?? source.boundary ?? draft.reference ?? draft.boundary
+      : source[name] ?? draft[name]);
+  }
+  return variables;
 }
 
 export const schemaFromDraft = variablesFromDraft;
 
+// A term can contain an operator, a name or an acronym. Keep its
+// original case and position in both the formula and the displayed text.
+function sideTerms(type, v, side) {
+  const b = side === "B";
+  switch (type) {
+    case "NOT": return { operator: b ? "Do not do" : "Do", right: v.act, symbol: "X" };
+    case "BIFURCATION": return { left: v.consequence, operator: "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
+    case "ASYMPTOTE": return { left: v.measure, operator: b ? "at least" : "at most", right: v.reference, symbol: "Y" };
+    case "PRECEDENCE": return { left: v.act, operator: b ? "after" : "before", right: v.anchor, symbol: "Y" };
+    case "USING": return { left: v.act, operator: b ? "without using" : "using", right: v.means, symbol: "Y" };
+    default: return {};
+  }
+}
+
+function joinTerms({ left, operator, right }, canonical = false) {
+  if (left === "" || !right) return "";
+  return [left, canonical ? operator.toUpperCase() : operator, right].filter(Boolean).join(" ");
+}
+
+export function readSide(definition, side) {
+  if (isRecord(definition?.legacySides)) return { text: normalizeAuthoredText(definition.legacySides[side], TEXT_LIMITS.side) };
+  const terms = sideTerms(constructorOf(definition), variablesFromDraft(definition), side);
+  return { ...terms, text: joinTerms(terms) };
+}
+
 export function deriveSides(definition) {
-  if (isRecord(definition?.legacySides)) return {
-    a: normalizeAuthoredText(definition.legacySides.A, TEXT_LIMITS.side),
-    b: normalizeAuthoredText(definition.legacySides.B, TEXT_LIMITS.side),
+  if (isRecord(definition?.legacySides)) return { a: readSide(definition, "A").text, b: readSide(definition, "B").text };
+  const type = constructorOf(definition);
+  const variables = variablesFromDraft(definition);
+  return {
+    a: joinTerms(sideTerms(type, variables, "A"), true),
+    b: joinTerms(sideTerms(type, variables, "B"), true),
   };
-  const constructor = constructorOf(definition);
-  const variables = variablesFromDraft({ ...definition, constructor });
-  if (constructor === "NOT") return { a: variables.act ? `DO ${variables.act}` : "", b: variables.act ? `DO NOT DO ${variables.act}` : "" };
-  if (constructor === "BIFURCATION") return {
-    a: variables.consequence && variables.routeA ? `${variables.consequence} THROUGH ${variables.routeA}` : "",
-    b: variables.consequence && variables.routeB ? `${variables.consequence} THROUGH ${variables.routeB}` : "",
-  };
-  if (constructor === "ASYMPTOTE") return {
-    a: variables.measure && variables.reference ? `${variables.measure} AT MOST ${variables.reference}` : "",
-    b: variables.measure && variables.reference ? `${variables.measure} AT LEAST ${variables.reference}` : "",
-  };
-  if (constructor === "PRECEDENCE") return {
-    a: variables.act && variables.anchor ? `${variables.act} BEFORE ${variables.anchor}` : "",
-    b: variables.act && variables.anchor ? `${variables.act} AFTER ${variables.anchor}` : "",
-  };
-  return { a: "", b: "" };
 }
 
 export const generatedSides = deriveSides;
@@ -94,30 +131,21 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
   const constructor = constructorOf(draft);
   const variables = variablesFromDraft({ ...draft, constructor });
   const errors = {};
-  if (!code) errors.code = "Enter a one- or two-character code using letters or numbers.";
+  if (!code) errors.code = "Enter a code.";
   if (code && code !== normalizeCode(originalCode) && existingCodes.some((candidate) => normalizeCode(candidate) === code)) errors.code = "That code is already in use.";
-  if (!scope) errors.scope = "Describe the bounded scope in which this Wager exists.";
-  if (!CONSTRUCTORS.has(constructor)) errors.constructor = "Select one canonical Wager structure.";
-  if (constructor === "NOT") {
-    if (!variables.act) errors.act = "Enter the shared act, X.";
-  } else if (constructor === "BIFURCATION") {
-    if (!variables.consequence) errors.consequence = "Enter the shared consequence, X.";
-    if (!variables.routeA) errors.routeA = "Enter the first route, Y.";
-    if (!variables.routeB) errors.routeB = "Enter the second route, Z.";
-    if (variables.routeA && variables.routeB && comparableText(variables.routeA) === comparableText(variables.routeB)) {
-      errors.routeA = "Y and Z must be distinct routes.";
-      errors.routeB = "Y and Z must be distinct routes.";
-    }
-  } else if (constructor === "ASYMPTOTE") {
-    if (!variables.measure) errors.measure = "Enter the shared measure, X.";
-    if (!variables.reference) errors.reference = "Enter the shared reference, Y.";
-  } else if (constructor === "PRECEDENCE") {
-    if (!variables.act) errors.act = "Enter the shared act or event, X.";
-    if (!variables.anchor) errors.anchor = "Enter the shared temporal anchor, Y.";
+  if (!scope) errors.scope = "Specify when the wager applies.";
+  const structure = CONSTRUCTORS.get(constructor);
+  if (!structure) errors.constructor = "Choose a structure.";
+  for (const { name, required } of structure?.terms ?? []) {
+    if (!variables[name]) errors[name] = required;
+  }
+  if (variables.routeA && variables.routeB && comparableText(variables.routeA) === comparableText(variables.routeB)) {
+    errors.routeA = "Use two different routes.";
+    errors.routeB = errors.routeA;
   }
   const candidate = { code, scope, constructor, variables };
   const sides = deriveSides(candidate);
-  if (sides.a.length > TEXT_LIMITS.side || sides.b.length > TEXT_LIMITS.side) errors.variables = "The complete Side readings are too long.";
+  if (sides.a.length > TEXT_LIMITS.side || sides.b.length > TEXT_LIMITS.side) errors.variables = `Each side can be up to ${TEXT_LIMITS.side} characters.`;
   const valid = Object.keys(errors).length === 0 && Boolean(sides.a && sides.b);
   return { valid, errors, sides, wager: valid ? { ...candidate, revision: 1, retired: false } : null };
 }

@@ -6,7 +6,7 @@ import {
   piTheory, prepareDay, reconciled, simulate, unresolvedCount,
 } from "../src/engine.js";
 import {
-  APP_STATE_VERSION, STORAGE_KEYS, createEmptyAppState, deriveSides, hydrateAppState,
+  APP_STATE_VERSION, STORAGE_KEYS, WAGER_STRUCTURES, createEmptyAppState, deriveSides, hydrateAppState, readSide,
   hydrateDay, hydrateLedger, hydrateNextNull, hydrateWagers, migrateLegacyState,
   normalizeAuthoredText, parseLegacySides, parseStored, sameWagerDefinition,
   snapshotDay, snapshotWager, updateWager, validateWagerDraft,
@@ -97,11 +97,30 @@ test("pre-Coin Null bypasses both processes and never changes memory", () => {
   assert.deepEqual(memory(recorded, "W2"), memory(ledger, "W2"));
 });
 
-test("all four constructors derive two readings from one variable source", () => {
+test("all five structures derive two readings from one set of terms", () => {
+  assert.equal(WAGER_STRUCTURES.length, 5);
   assert.deepEqual(deriveSides({ constructor: "NOT", variables: { act: "x" } }), { a: "DO x", b: "DO NOT DO x" });
   assert.deepEqual(deriveSides({ constructor: "BIFURCATION", variables: { consequence: "x", routeA: "y", routeB: "z" } }), { a: "x THROUGH y", b: "x THROUGH z" });
   assert.deepEqual(deriveSides({ constructor: "ASYMPTOTE", variables: { measure: "x", reference: "y" } }), { a: "x AT MOST y", b: "x AT LEAST y" });
   assert.deepEqual(deriveSides({ constructor: "PRECEDENCE", variables: { act: "x", anchor: "y" } }), { a: "x BEFORE y", b: "x AFTER y" });
+  assert.deepEqual(deriveSides({ constructor: "USING", variables: { act: "x", means: "y" } }), { a: "x USING y", b: "x WITHOUT USING y" });
+});
+
+test("With/Without keeps the action, the means and the original wording in history", () => {
+  const draft = { code: "M", scope: "In rehearsal", constructor: "USING" };
+  assert.deepEqual(Object.keys(validateWagerDraft(draft).errors), ["act", "means"]);
+  const { wager } = validateWagerDraft({ ...draft, act: "Play   the piece", means: "a metronome", anchor: "discard" });
+  assert.deepEqual(wager.variables, { act: "Play the piece", means: "a metronome" });
+  const before = { ...createEmptyAppState(), wagers: [wager] };
+  const { day } = commitAndPrepareNight(before, tosses(false));
+  day.wagers.M.side = "A";
+  const next = commitAndPrepareNight({ ...before, day }, tosses(false, true));
+  const edited = { ...wager, variables: { act: "Count the beats", means: "a timer" }, revision: 2 };
+  const saved = hydrateAppState({ ...before, ...next, wagers: [edited] });
+  assert.equal(saved.day.wagers.M.side, "B");
+  assert.equal(readSide(saved.day.wagers.M.definition, "B").text, "Play the piece without using a metronome");
+  assert.equal(readSide(saved.ledger[0].definitions.M, "A").text, "Play the piece using a metronome");
+  assert.match(exportText(saved.wagers, saved.ledger), /B: Count the beats without using a timer/);
 });
 
 test("canonical validation normalizes identity and rejects an invalid contrast", () => {
@@ -119,7 +138,7 @@ test("canonical validation normalizes identity and rejects an invalid contrast",
   assert.equal("b" in route.wager, false);
   const invalid = validateWagerDraft({ ...route.wager, code: "R2", variables: { consequence: "x", routeA: "same", routeB: " SAME " } });
   assert.equal(invalid.valid, false);
-  assert.match(invalid.errors.routeA, /distinct routes/);
+  assert.match(invalid.errors.routeA, /two different routes/);
   assert.equal(normalizeAuthoredText(" x\u0000  y "), "x y");
 });
 
@@ -244,11 +263,42 @@ test("simulation and convergence bounds remain unchanged", () => {
   assert.throws(() => simulate(0.5, 0), /positive integer/);
 });
 
+test("the formulas in the editor and Rules use the same words as the preview", () => {
+  const variables = {
+    act: "X", consequence: "X", routeA: "Y", routeB: "Z", measure: "X", reference: "Y", anchor: "Y", means: "Y",
+  };
+  for (const { key, readings } of WAGER_STRUCTURES) {
+    const wager = { constructor: key, variables };
+    assert.deepEqual(readings, ["A", "B"].map((side) => readSide(wager, side).text));
+  }
+});
+
+test("readings keep the original words and use sentence case for the operator", () => {
+  const cases = [
+    ["NOT", { act: "a CPR drill" }, "Do a CPR drill", "Do not do a CPR drill"],
+    ["BIFURCATION", { consequence: "Send the PDF", routeA: "Alex", routeB: "the office" }, "Send the PDF through Alex", "Send the PDF through the office"],
+    ["ASYMPTOTE", { measure: "Wait", reference: "an hour" }, "Wait at most an hour", "Wait at least an hour"],
+    ["PRECEDENCE", { act: "Set up", anchor: "10 AM" }, "Set up before 10 AM", "Set up after 10 AM"],
+    ["USING", { act: "Open the PDF", means: "Preview" }, "Open the PDF using Preview", "Open the PDF without using Preview"],
+  ];
+  for (const [constructor, variables, a, b] of cases) {
+    const wager = { constructor, variables };
+    assert.equal(readSide(wager, "A").text, a);
+    assert.equal(readSide(wager, "B").text, b);
+  }
+  const legacy = { legacySides: { A: "LEAVE AS IS", B: "Mixed Case" } };
+  assert.deepEqual(readSide(legacy, "A"), { text: "LEAVE AS IS" });
+  assert.deepEqual(readSide(legacy, "B"), { text: "Mixed Case" });
+});
+
 test("export derives readings and lists newest days first", () => {
   const text = exportText([makeWager("W1")], [...ledger, { day: 3, date: "", entries: { W1: { mode: "O", side: "A" }, HX: { null: true } } }]);
-  assert.match(text, /A: DO act W1/);
+  assert.match(text, /A: Do act W1/);
+  assert.match(text, /B: Do not do act W1/);
+  assert.match(text, /W1 OA/);
+  assert.match(text, /O\/C = Flip +A\/B = Side +∅ = Skipped/);
   assert.ok(text.indexOf("003") < text.indexOf("002"));
-  assert.match(text, /HX null/);
+  assert.match(text, /HX ∅/);
   assert.equal(nextDayNumber(ledger, { day: 8 }), 9);
   assert.deepEqual(parseStored("broken", []), []);
 });

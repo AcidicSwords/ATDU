@@ -170,8 +170,14 @@
   box-shadow: 0 0 9px #e0dfdb91;
 }
 .is-armed .coin-toss__rail::before { border-color: #e0dfdb91; }
+@media (forced-colors: active) {
+  /* The release marks must survive removal of the background gradients. */
+  .coin-toss__scale::before, .coin-toss__scale::after { border-bottom: 2px solid CanvasText; }
+  .is-armed .coin-toss__scale::before, .is-armed .coin-toss__scale::after { border-bottom-width: 4px; }
+}
 .coin-toss__label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   scroll-margin-block-end: 12px;
@@ -195,12 +201,22 @@
   .coin-toss__label { font-size: 1rem; }
 }
 
+@media (max-width: 700px) and (max-height: 740px) {
+  .flip-control { padding-block: 10px 6px; }
+  .coin-toss { --diameter: clamp(88px, 26svh - 70px, 118px); --run: clamp(64px, 12svh - 8px, 78px); }
+  .coin-toss__lift { top: -2px; }
+  .coin-toss__label { margin-top: calc(var(--diameter) * .2); }
+}
 @media (max-height: 500px) {
   .flip-control { position: static; padding-block: 8px 10px; }
-  .coin-toss { --diameter: 82px; --run: 78px; margin-top: 6px; }
-  .coin-toss__lift { top: -7px; }
-  .coin-flight::before { bottom: calc(4px - .36 * var(--diameter)); }
+  .coin-toss { --diameter: 82px; --run: 78px; margin-top: 4px; }
+  .coin-toss__lift { top: -3px; }
+  .coin-toss__label { margin-top: calc(var(--diameter) * .2); }
 }
 @media (width > 700px) and (360px <= height <= 500px) {
   .flip-control { position: sticky; top: calc(var(--bar) + env(safe-area-inset-top) + 10px); }
+}
+/* Let the page scroll to both actions when larger text stacks them. */
+@container (width < 40rem) {
+  .flip-control { position: static; }
 }
