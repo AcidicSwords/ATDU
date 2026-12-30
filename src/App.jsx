@@ -1,9 +1,8 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  markShape,
   commitAndPrepareNight,
   exportText,
-  memory,
-  notation,
   nextDayNumber,
   PI_MAX,
   PI_MIN,
@@ -19,12 +18,11 @@ import {
   createEmptyAppState,
   readSide,
   TEXT_LIMITS,
+  WAGER_LEAD,
   WAGER_STRUCTURES,
-  normalizeAuthoredText,
   normalizeCode,
   sameWagerDefinition,
   structureFor,
-  variablesFromDraft,
   updateWager,
   validateWagerDraft,
 } from "./model.js";
@@ -41,10 +39,10 @@ function motionReduced() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function haptic(pattern) {
+function haptic(duration) {
   if (!canVibrate || navigator.userActivation?.hasBeenActive === false) return;
   try {
-    navigator.vibrate(pattern);
+    navigator.vibrate(duration);
   } catch {
     // Haptics are optional.
   }
@@ -79,13 +77,27 @@ function StorageNotice({ message, temporary, dismiss }) {
 }
 
 function Reading({ wager, side }) {
-  const { text, left, operator, right, symbol } = readSide(wager, side);
+  const { text, lead, left, operator, right, symbol } = readSide(wager, side);
   if (!text || !symbol) return text;
+  const opening = lead && <span className="reading-lead">{lead}</span>;
+  const link = operator && <span className="operator">{operator}</span>;
+  const term = <span data-term={symbol}>{right}</span>;
+  if (left) {
+    // Prefer a line break between the action and its qualifier. Long
+    // phrases still wrap within the space available to the reading.
+    return (
+      <>
+        <span className="reading-part">{opening}{lead && " "}<span data-term="X">{left}</span></span>{" "}
+        <span className="reading-part">{link} {term}</span>
+      </>
+    );
+  }
   return (
     <>
-      {left && <span data-term="X">{left}</span>}{left && " "}
-      {operator && <><span className="operator">{operator}</span>{" "}</>}
-      <span data-term={symbol}>{right}</span>
+      {(lead || operator) && (
+        <><span className="reading-start">{opening}{lead && operator && " "}{link}</span>{" "}</>
+      )}
+      {term}
     </>
   );
 }
@@ -94,13 +106,21 @@ function Reading({ wager, side }) {
 function StructureList({ selected, onSelect, structures = WAGER_STRUCTURES }) {
   const id = useId();
   const Row = onSelect ? "label" : "div";
+  // Move the common opening into the headings only when it applies to
+  // every row. Each radio still has both full readings as its name.
+  const common = `${WAGER_LEAD} `;
+  const lead = structures.every(({ readings }) => readings[0].startsWith(common)) ? common : "";
   return (
-    <div className={onSelect ? "structure-picker" : "grammar-grid"}
+    <div className={onSelect ? "structure-picker" : "grammar-grid"} data-full-rows={!lead || undefined}
       role={onSelect ? "radiogroup" : "group"} aria-labelledby={id}>
       <div className="structure-row structure-heading">
         <span id={id}>Structure</span>
-        <span className="side-marker ink-a">A</span>
-        <span className="side-marker ink-b">B</span>
+        {["A", "B"].map((side) => (
+          <span key={side} className="structure-side">
+            <span className={`side-marker ink-${side.toLowerCase()}`}>{side}</span>
+            {lead && <span aria-hidden="true">{lead.trim()}…</span>}
+          </span>
+        ))}
       </div>
       {structures.map(({ key, label, readings: [a, b] }) => (
         <Row key={key} className="structure-row">
@@ -109,8 +129,8 @@ function StructureList({ selected, onSelect, structures = WAGER_STRUCTURES }) {
               checked={key === selected} onChange={() => onSelect(key)} />}
             {label}
           </span>
-          <span><span className="sr-only">Side A </span>{a}</span>
-          <span><span className="sr-only">Side B </span>{b}</span>
+          <span><span className="sr-only">Side A {lead}</span>{a.slice(lead.length)}</span>
+          <span><span className="sr-only">Side B {lead}</span>{b.slice(lead.length)}</span>
         </Row>
       ))}
     </div>
@@ -126,8 +146,35 @@ function SideContent({ wager, side }) {
   );
 }
 
-function ledgerCodeClass(code) {
-  return `ledger-code ledger-code--${code === "∅" ? "null" : code.toLowerCase()}`;
+function flipLabel(entry) {
+  return markShape(entry) === "circle" ? "Circle" : "Square";
+}
+
+function markLabel(entry) {
+  return entry.null ? "Void" : `Side ${entry.side} · ${flipLabel(entry)}`;
+}
+
+function LedgerMark({ entry, decorative = false }) {
+  return (
+    <i className="ledger-mark" data-shape={markShape(entry)} data-side={entry.side}
+      role={decorative ? undefined : "img"} aria-hidden={decorative || undefined}
+      aria-label={decorative ? undefined : markLabel(entry)} />
+  );
+}
+
+function LedgerKey() {
+  return (
+    <div className="ledger-legend" role="group" aria-label="Ledger key">
+      {["A", "B"].map((side) => (
+        <span key={side}>
+          <LedgerMark decorative entry={{ mode: "O", side }} />
+          <LedgerMark decorative entry={{ mode: "C", side }} />
+          {side}
+        </span>
+      ))}
+      <span><LedgerMark decorative entry={{ null: true }} />Void</span>
+    </div>
+  );
 }
 
 function structureLabel(wager) {
@@ -146,25 +193,30 @@ function WagerIdentity({ wager, meta = wager.scope && structureLabel(wager), cla
 
 // Check only the joins in the two displayed sentences. Leave the wording
 // editable even when a repetition is intentional, as in a name or title.
-function repeatedWords(preview) {
+function wordingHints(preview) {
   const hints = {};
   function check(field, before, after, side) {
     if (!before || !after || hints[field]) return;
-    const left = before.toLowerCase().split(" ");
+    const left = before.split(" ");
     const right = after.toLowerCase().split(" ");
     // At most the fixed words can overlap. Check “at most” before “at”.
     for (let n = Math.min(left.length, right.length); n > 0; n--) {
       const phrase = left.slice(-n).join(" ");
-      if (phrase === right.slice(0, n).join(" ")) {
+      if (phrase.toLowerCase() === right.slice(0, n).join(" ")) {
         hints[field] = `“${phrase}” appears twice on side ${side}.`;
         return;
       }
     }
   }
   for (const side of ["A", "B"]) {
-    const { left, operator, right, symbol } = readSide(preview, side);
+    const { lead, left, operator, right, symbol } = readSide(preview, side);
+    check("X", lead, left ?? right, side);
     check("X", left, operator, side);
     check(symbol, operator, right, side);
+  }
+  const verb = preview.variables.verb ?? preview.variables.result;
+  if (verb && !hints.X && /^(?:I(?:['’](?:ll|m|d|ve))?|to|not|do not|don['’]t)\s/i.test(verb)) {
+    hints.X = `Enter the words that follow “${WAGER_LEAD}”.`;
   }
   return hints;
 }
@@ -220,34 +272,25 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
   const [attempted, setAttempted] = useState(false);
   const validation = validateWagerDraft(draft, existingCodes, initial?.code);
   const structures = WAGER_STRUCTURES.map((item) => item.key === initial?.constructor ? structureFor(initial) : item);
-  const { terms } = structureFor(draft);
-  // A compatibility character can expand after input. Never silently
-  // bind a truncated term, even if the editor's maxLength was respected.
-  const expanded = {};
-  for (const { name: key } of [{ name: "scope" }, ...terms]) {
-    const limit = key === "scope" ? TEXT_LIMITS.scope : TEXT_LIMITS.term;
-    const size = normalizeAuthoredText(draft[key], Infinity).length;
-    if (size > limit) expanded[key] = `${size} characters. The limit is ${limit}.`;
-  }
-  const valid = validation.valid && !Object.keys(expanded).length;
-  const normalizedCode = normalizeCode(draft.code);
+  const { terms, readings } = structureFor(draft);
+  const { valid, candidate, overflow } = validation;
   const unchanged = Boolean(initial && valid && sameWagerDefinition(initial, validation.wager));
-  const shownError = (key) => expanded[key] || (attempted ? validation.errors[key] : null);
+  const shownError = (key) => overflow[key] || (attempted ? validation.errors[key] : null);
 
   const routeHint = useId();
-  const routeError = !expanded.routeA && !expanded.routeB && shownError("routeA") === shownError("routeB")
+  const routeError = !overflow.routeA && !overflow.routeB && shownError("routeA") === shownError("routeB")
     ? shownError("routeA") : null;
   const preview = {
-    code: normalizedCode || "—",
-    scope: expanded.scope ? "Scope" : normalizeAuthoredText(draft.scope, TEXT_LIMITS.scope) || "Scope",
-    constructor: draft.constructor,
-    variables: variablesFromDraft(draft),
+    code: candidate.code || "—",
+    scope: overflow.scope ? "Scope" : candidate.scope || "Scope",
+    constructor: candidate.constructor,
+    variables: { ...candidate.variables },
   };
   terms.forEach(({ name, symbol }) => {
-    if (expanded[name] || !preview.variables[name]) preview.variables[name] = symbol;
+    if (overflow[name] || !preview.variables[name]) preview.variables[name] = symbol;
   });
 
-  const hints = repeatedWords(preview);
+  const hints = wordingHints(preview);
   const setIdentityField = (key, value) => setIdentity((current) => ({ ...current, [key]: value }));
   function setTerm(key, value) {
     const type = identity.constructor;
@@ -284,7 +327,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
       return;
     }
     if (unchanged || stale) return;
-    haptic([16, 28]);
+    haptic(12);
     onPlace(validation.wager);
     // Firefox can leave this promise pending while a permission prompt is open.
     // Ask on the first bind, independently of the local write and rendering.
@@ -330,7 +373,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
             enterKeyHint={key === terms.at(-1).name ? "done" : "next"}
             label={`${symbol} — ${label}`} hint={hints[symbol]} value={draft[key] ?? ""} limit={TEXT_LIMITS.term}
             error={shownError(key)} placeholder={`e.g. ${example}`}
-            autoCapitalize={symbol === "X" && !(draft.constructor === "NOT" && key === "act") ? "sentences" : "none"}
+            autoCapitalize={readings[0].startsWith(symbol) ? "sentences" : "none"}
             errorId={routeError && (key === "routeA" || key === "routeB") ? routeHint : undefined}
             onChange={(value) => setTerm(key, value)}
           />
@@ -350,7 +393,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
         {stale ? (
           <p className="form-status" role="alert">This wager changed in another tab. Close the editor to see the saved version.</p>
         ) : initial && (
-          <p className="form-status">Use a new code to start a separate history.</p>
+          <p className="form-status">Edits keep this wager’s code and history.</p>
         )}
         <div className="builder__actions">
           {onCancel && <button type="button" className="button button--quiet" onClick={onCancel}>Cancel</button>}
@@ -462,7 +505,7 @@ function WagerSurface({ wagers, ledger, saveWagers, day, goCoin, builder, setBui
         <WagerBuilder
           initial={original}
           stale={stale}
-          existingCodes={[...wagers.map((wager) => wager.code), ...recordedWagers(ledger).keys()]}
+          existingCodes={[...wagers.map((wager) => wager.code), ...Object.keys(day?.wagers ?? {}), ...recordedWagers(ledger).keys()]}
           onPlace={place}
           onCancel={() => setBuilder(null)}
         />
@@ -551,7 +594,7 @@ function canChoose(entry) {
   return entry.mode === "O" || entry.seed;
 }
 
-// The first C and an O offer the same two controls. A fixed result
+// A circle and the first square offer the same two controls. A fixed result
 // always uses the current day's wording, including after an edit.
 function FixedSide({ wager, side }) {
   return (
@@ -567,37 +610,37 @@ const PHASE_MS = {
   spin: FLIP_MS * BRAKE_AT, brake: FLIP_MS * (1 - BRAKE_AT), land: 1500,
 };
 
-function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclaredNulls = [], sound, onFinished, notice, initialPhase = null }) {
-  // With no tosses, go straight to the saved day or the final ledger row.
-  const hasUpcomingDay = results.length + predeclaredNulls.length > 0;
-  const afterRecord = results.length ? "day" : "settle";
-  const firstPhase = closingDay && hasUpcomingDay ? "record" : afterRecord;
+function FlipEvent({ origin, dayNumber, closingDay, wagers, results = [], sound, onFinished, notice, saveError, initialPhase }) {
+  const firstPhase = initialPhase || (closingDay ? "record" : results.length ? "day" : "resume");
   const previousSeat = useRef(null);
   const [index, setIndex] = useState(-1);
-  const [phase, setPhase] = useState(initialPhase || firstPhase);
+  const [step, setPhase] = useState(firstPhase);
+  const phase = saveError ? "error" : step;
   const dialogRef = useRef(null);
   const reducedMotion = useMemo(() => motionReduced(), []);
   const current = index >= 0 ? results[index] : null;
   const wager = current?.definition;
   const pace = Math.max(0.26, Math.min(1, (3 / (results.length || 1)) ** 0.75));
   const held = phase === "held";
-  const settled = phase === "settle" || held;
+  const paused = held || saveError;
   const flight = FLIP_MS * pace;
   const landDuration = Math.min(LAND_MS, PHASE_MS.land * pace);
 
-  const advancePhase = useCallback(() => {
+  function advancePhase() {
     switch (phase) {
-      case "record": return setPhase(afterRecord);
+      case "record": return results.length ? setPhase("day") : onFinished();
       case "day":
       case "land":
-        if (index + 1 >= results.length) return setPhase("settle");
+        if (index + 1 >= results.length) return onFinished();
         setIndex(index + 1);
         return setPhase("load");
       case "load": return setPhase("spin");
       case "spin": return setPhase("brake");
       case "brake": return setPhase("land");
     }
-  }, [phase, index, results.length, afterRecord]);
+  }
+  const advanceTimer = useEffectEvent(advancePhase);
+  const resume = useEffectEvent(onFinished);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -607,7 +650,7 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
 
   // Leave the grip exactly once. Measure the resting position before moving
   // the Coin. An interrupted animation must never become the next origin.
-  const releasing = phase === firstPhase && !settled;
+  const releasing = phase === firstPhase && !!origin && !paused;
   useLayoutEffect(() => {
     if (reducedMotion || (index >= 0 && phase !== "load")) return;
     const token = dialogRef.current.querySelector(".physical-coin");
@@ -633,8 +676,8 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    if (settled) {
-      dialog.querySelector("#ticket-heading")?.focus({ preventScroll: true });
+    if (paused) {
+      dialog.querySelector("h2")?.focus({ preventScroll: true });
       return;
     }
     const stage = dialog.querySelector(".event-stage--machine");
@@ -660,24 +703,26 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
     if (focus !== readings) resize.observe(focus);
     resize.observe(readings);
     return () => resize.disconnect();
-  }, [phase, settled]);
+  }, [phase, paused]);
 
   useEffect(() => {
     switch (phase) {
-      case "held": return;
-      case "record": haptic(18); sound?.print(); break;
-      case "load": haptic(8); sound?.load(); break;
+      case "held":
+      case "error": sound?.stopTicks(); return;
+      // A saved draw (or a day with no flips) needs no presentation.
+      case "resume": resume(); return;
+      case "record": sound?.print(); break;
+      case "load": sound?.load(); break;
       case "spin":
       case "brake":
         if (!reducedMotion) sound?.spin(flight, phase === "brake");
         break;
       case "land": haptic(18); sound?.land(landDuration); break;
-      case "settle": if (!initialPhase) haptic(18); sound?.stopTicks(); sound?.print(); return;
     }
     const duration = PHASE_MS[phase] * (current ? pace : 1);
-    const timer = window.setTimeout(advancePhase, reducedMotion ? Math.min(duration, 520) : duration);
+    const timer = window.setTimeout(advanceTimer, reducedMotion ? Math.min(duration, 520) : duration);
     return () => window.clearTimeout(timer);
-  }, [advancePhase, phase, current, pace, flight, landDuration, reducedMotion, sound, initialPhase]);
+  }, [phase, current, pace, flight, landDuration, reducedMotion, sound]);
 
   // Show one flight per wager. The face tracks the first toss only.
   const startFace = Number(results[index - 1]?.mode === "C");
@@ -691,7 +736,7 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
   const motion = cast ? "cast" : !reducedMotion && (turning || landed) ? phase : "still";
   const showFace = landed || (turning && !reducedMotion) ? Number(current.mode === "C") : startFace;
   const duration = cast ? RELEASE_MS : turning ? flight : landed ? landDuration : 0;
-  const token = !settled && results.length > 0 && (
+  const token = results.length > 0 && (
     <PhysicalCoin
       from={startFace} to={showFace}
       lift={cast ? origin.lift : 0}
@@ -703,25 +748,25 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
     <dialog
       className="flip-event"
       data-phase={phase}
-      aria-label={hasUpcomingDay ? `Day ${dayNumber} results` : `Record Day ${closingDay.day}`}
+      aria-label={dayNumber ? `Day ${dayNumber} results` : `Record Day ${closingDay.day}`}
       ref={dialogRef}
       onCancel={(event) => {
         event.preventDefault();
-        setPhase("settle");
+        if (!saveError) onFinished();
       }}
     >
       <div
-        className={`machine-shell machine-shell--${settled ? "settle" : phase}`}
+        className={`machine-shell machine-shell--${paused ? "paused" : phase}`}
         onClick={(event) => {
-          if (!settled && !event.target.closest("button")) advance();
+          if (!paused && !event.target.closest("button")) advance();
         }}
       >
         <div className="machine-shell__brand">
           <div><Mark /> ATDU</div>
-          {!settled && results.length > 0 && (
+          {!paused && results.length > 0 && (
             <>
               <button className="event-advance" onClick={advance}>Next</button>
-              <button className="event-reveal-all" onClick={() => setPhase("settle")}>Show results</button>
+              <button className="event-reveal-all" onClick={onFinished}>Show results</button>
             </>
           )}
         </div>
@@ -741,14 +786,14 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
           </div>
         ) : null}
 
-        {current && !settled && (
+        {current && !paused && (
           <div className="event-stage event-stage--machine" key={wager.code} role="status" aria-atomic="true">
             <WagerIdentity wager={wager} meta={`${index + 1} / ${results.length}`} className="loaded-wager" />
             <div className="coin-flight">
               {token}
-              {canChoose(current) && landed && <strong className="flip-either">Either side</strong>}
             </div>
-            <div className="flip-readings">
+            <div className="flip-readings" data-shape={landed ? markShape(current) : undefined}>
+              {landed && <span className="sr-only">{flipLabel(current)}</span>}
               {landed && !canChoose(current)
                 ? <FixedSide wager={wager} side={current.side} />
                 : <WagerGeometry wager={wager} />}
@@ -756,27 +801,12 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
           </div>
         )}
 
-        {held ? (
-          <div className="event-stage event-stage--settle">
-            <h2 id="ticket-heading" tabIndex={-1}>Day {dayNumber} started in another tab</h2>
-          </div>
-        ) : phase === "settle" ? (
-          <div className="event-stage event-stage--settle" ref={watchRegister} tabIndex={0} aria-labelledby="ticket-heading">
-            <h2 id="ticket-heading" tabIndex={-1}>{hasUpcomingDay ? `Day ${dayNumber}` : `Day ${closingDay?.day} recorded`}</h2>
-            {notice}
-            {hasUpcomingDay ? (
-              <div className="resolution-register">
-                {[...results, ...predeclaredNulls].map((entry) => (
-                  <DayWager key={entry.code} entry={entry} ticket />
-                ))}
-              </div>
-            ) : <LedgerTape day={closingDay} wagers={wagers} />}
-          </div>
-        ) : null}
-        {settled && (
-          <div className="ticket-foot">
-            <button className="event-enter" onClick={held ? () => setPhase("settle") : onFinished}>
-              {held ? "Show results" : hasUpcomingDay ? "Go to Today" : "View Ledger"} <Icon name="next" />
+        {paused && (
+          <div className="event-stage event-stage--paused">
+            <h2 tabIndex={-1}>Day {dayNumber}{held && " started in another tab"}</h2>
+            {saveError && notice}
+            <button className="button button--primary" onClick={onFinished}>
+              {held ? "Show results" : "Retry"}
             </button>
           </div>
         )}
@@ -788,34 +818,25 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
 function LedgerTape({ day, wagers }) {
   return (
     <div className="ledger-tape">
-      <strong>{String(day.day).padStart(3, "0")}</strong>
-      <div>
-        {orderedCodes(wagers, day.entries).map((code) => {
-          const mark = notation(day.entries[code]);
-          return <span key={code}>{code} <b className={ledgerCodeClass(mark)}>{mark}</b></span>;
-        })}
-      </div>
+      {orderedCodes(wagers, day.entries).map((code) => (
+        <span key={code}>{code} <LedgerMark entry={day.entries[code]} /></span>
+      ))}
     </div>
   );
 }
 
-// Results and Today use the same saved definition. Only Today has controls.
-function DayWager({ entry, ticket = false, onSide, onNull }) {
+function DayWager({ entry, onSide, onNull }) {
   const { definition: wager, code, side, nulled, predeclared } = entry;
-  const block = ticket ? "register-state" : "day-wager";
-  const status = nulled ? "null" : entry.mode === "O" ? "open" : "constrained";
   let reading;
   if (nulled) {
     reading = (
       <div className="null-object">
-        <strong aria-hidden="true">∅</strong>
-        <span>Skipped</span>
+        <LedgerMark entry={{ null: true }} decorative />
+        <span>Void</span>
       </div>
     );
   } else if (!canChoose(entry)) {
     reading = <FixedSide wager={wager} side={side} />;
-  } else if (ticket) {
-    reading = <WagerGeometry wager={wager} />;
   } else {
     reading = (
       <div className="resolution-controls">
@@ -834,17 +855,18 @@ function DayWager({ entry, ticket = false, onSide, onNull }) {
   }
   return (
     <article
-      className={`${block} ${block}--${status}`}
-      aria-label={`${code} · ${wager.scope}`}
-      tabIndex={!ticket && !nulled && !side ? -1 : undefined}
+      className={nulled ? "day-wager day-wager--null" : "day-wager"}
+      data-shape={nulled ? undefined : markShape(entry)}
+      aria-label={`${code} · ${wager.scope}${nulled ? "" : " · " + flipLabel(entry)}`}
+      tabIndex={!nulled && !side ? -1 : undefined}
     >
-      <WagerIdentity wager={wager} meta={ticket && !nulled && !side && "Either side"} className="day-wager__head" />
+      <WagerIdentity wager={wager} meta={false} className="day-wager__head" />
       {reading}
-      {!ticket && !predeclared && (
+      {!predeclared && (
         <div className="day-wager__actions">
           {!nulled && !side && <span>Choose a side</span>}
           <button className="text-button" onClick={() => onNull(code, !nulled)}>
-            {nulled ? "Undo skip" : "Skip today"}
+            {nulled ? "Mark available" : "Mark unavailable"}
           </button>
         </div>
       )}
@@ -859,7 +881,7 @@ function orderedCodes(wagers, entries) {
   return [...codes].filter((code) => Object.hasOwn(entries, code));
 }
 
-// Results and Today list wagers in toss order, with skipped wagers last.
+// List wagers in toss order, then the ones that had no flip.
 function boundEntries(wagers, day) {
   const results = [];
   const predeclaredNulls = [];
@@ -868,7 +890,11 @@ function boundEntries(wagers, day) {
     const group = entry.predeclared ? predeclaredNulls : results;
     group.push({ code, ...entry });
   }
-  return { results, predeclaredNulls };
+  return [...results, ...predeclaredNulls];
+}
+
+function choicesLeft(count) {
+  return count === 1 ? "1 choice left" : `${count} choices left`;
 }
 
 function TodaySurface({ wagers, day, saveDay, goCoin, goWager }) {
@@ -889,43 +915,37 @@ function TodaySurface({ wagers, day, saveDay, goCoin, goWager }) {
     );
   }
 
-  const { results, predeclaredNulls } = boundEntries(wagers, day);
-  const entries = [...results, ...predeclaredNulls];
+  const entries = boundEntries(wagers, day);
   const remaining = unresolvedCount(day);
   function write(code, update) {
-    const current = day.wagers[code];
-    if (!current) return;
-    haptic(10);
-    saveDay((bound) => ({
-      ...bound,
-      wagers: { ...bound.wagers, [code]: update(bound.wagers[code]) },
-    }));
+    saveDay((bound) => {
+      const entry = bound.wagers[code];
+      const next = update(entry);
+      if (next === entry) return bound;
+      haptic(10);
+      return { ...bound, wagers: { ...bound.wagers, [code]: next } };
+    });
   }
 
   function setSide(code, side) {
-    const current = day.wagers[code];
-    if (!current || !["A", "B"].includes(side) || !canChoose(current) || current.side === side) return;
-    write(code, (state) => ({ ...state, side, nulled: false }));
+    write(code, (entry) => {
+      if (entry.nulled || !canChoose(entry) || entry.side === side) return entry;
+      return { ...entry, side };
+    });
   }
 
   function setNull(code, nulled) {
-    const current = day.wagers[code];
-    if (!current || current.predeclared || current.nulled === nulled) return;
-    write(code, (state) => ({
-      ...state,
-      nulled,
-      side: nulled && canChoose(state) ? null : state.side,
-    }));
+    write(code, (entry) => {
+      if (entry.predeclared || entry.nulled === nulled) return entry;
+      return { ...entry, nulled, side: nulled && canChoose(entry) ? null : entry.side };
+    });
   }
 
   return (
     <section className="surface surface--today">
       <div className="surface-heading today-heading">
-        <div>
-          <span className="eyebrow">Today</span>
-          <h1 tabIndex={-1}>Day {day.day}</h1>
-        </div>
-        <small role="status">{remaining ? `${remaining} left` : "Ready to record"}</small>
+        <h1 tabIndex={-1}>Day {day.day}</h1>
+        <small role="status">{remaining ? choicesLeft(remaining) : "Ready to record"}</small>
       </div>
       <div className="day-board day-board--plain">
         {entries.map((entry) => (
@@ -944,11 +964,11 @@ function NextDayPreflight({ wagers, nextNull, day, dayNumber, onChange }) {
       {wagers.length > 1 && (
         <header className="next-day-preflight__head">
           <h2>Wagers</h2>
-          <small>{wagers.length - nullCount} included · {nullCount} skipped</small>
+          <small>{wagers.length - nullCount} of {wagers.length} available</small>
         </header>
       )}
       <p className="next-day-preflight__intro">
-        Include a wager only if it applies and both sides are available.
+        A wager is void if it doesn’t apply or either side is unavailable.
       </p>
       <div className="next-day-preflight__list">
         {wagers.map((wager) => (
@@ -972,18 +992,14 @@ function NextDayChoice({ wager, day, dayNumber, isNull, onChange }) {
         <WagerIdentity wager={wager} className="next-day-choice__identity"
           meta={change ? <>{structureLabel(wager)} <span>· {change}</span></> : undefined} />
       </button>
-      <div className="next-day-choice__control" role="group" aria-label={`${wager.code} availability for Day ${dayNumber}`}>
-        {[false, true].map((skip) => (
-          <button key={String(skip)} type="button"
-            className={isNull === skip ? "is-selected" : ""}
-            aria-pressed={isNull === skip}
-            aria-disabled={isNull === skip}
-            onClick={() => isNull !== skip && onChange(wager.code, skip)}
-          >
-            {skip ? "Skip" : "Include"}
-          </button>
-        ))}
-      </div>
+      <button type="button" role="switch" className="availability"
+        aria-label={`Available for Day ${dayNumber} · ${wager.code}`}
+        aria-checked={!isNull}
+        onClick={() => onChange(wager.code)}
+      >
+        <span aria-hidden="true">{isNull ? "Unavailable" : "Available"}</span>
+        <i aria-hidden="true" />
+      </button>
       {expanded && <WagerGeometry wager={wager} />}
     </article>
   );
@@ -1167,13 +1183,12 @@ function CoinSurface({ wagers, ledger, day, nextNull, snapshotId, saveNextNull, 
   const remaining = unresolvedCount(day);
   const canFlip = !needsRebind.length && (day ? reconciled(day) : active.length > 0);
 
-  function setUpcomingNull(code, nulled) {
+  function toggleAvailability(code) {
     saveNextNull((current) => {
-      if (Boolean(current[code]) === nulled) return current;
       haptic(8);
       const next = { ...current };
-      if (nulled) next[code] = true;
-      else delete next[code];
+      if (current[code]) delete next[code];
+      else next[code] = true;
       return next;
     });
   }
@@ -1196,17 +1211,14 @@ function CoinSurface({ wagers, ledger, day, nextNull, snapshotId, saveNextNull, 
   const closingOnly = Boolean(day && !active.length);
   const action = closingOnly ? "Record" : allNull ? "Start day" : "Flip";
   const blocked = remaining
-    ? `${remaining} ${remaining === 1 ? "wager" : "wagers"} left on Day ${day.day}.`
+    ? `${choicesLeft(remaining)} on Day ${day.day}.`
     : "Flip unavailable";
 
   return (
     <section className="surface surface--coin">
       <div className="coin-cabinet">
         <div className="surface-heading">
-          <div>
-            <span className="eyebrow">Coin</span>
-            <h1 tabIndex={-1}>{closingOnly ? `Record Day ${day.day}` : `Prepare Day ${upcomingDayNumber}`}</h1>
-          </div>
+          <h1 tabIndex={-1}>{closingOnly ? `Record Day ${day.day}` : `Prepare Day ${upcomingDayNumber}`}</h1>
           <button className="sound-toggle" onClick={() => setSoundEnabled((value) => !value)} aria-pressed={soundEnabled}>
             <Icon name={soundEnabled ? "sound" : "mute"} />
             Sound {soundEnabled ? "on" : "off"}
@@ -1235,7 +1247,7 @@ function CoinSurface({ wagers, ledger, day, nextNull, snapshotId, saveNextNull, 
               day={day}
               nextNull={nextNull}
               dayNumber={upcomingDayNumber}
-              onChange={setUpcomingNull}
+              onChange={toggleAvailability}
             />
           )}
         </div>
@@ -1286,39 +1298,10 @@ function followEntry(event) {
   }
 }
 
-// Both links open the original entry, including its wording at the time.
-function MemorySlot({ ledger, code, reference, side, setReading }) {
-  const last = reference === "L";
-  const label = last ? "Last side" : "Last C entry";
-  const record = side && ledger.findLast(({ entries }) =>
-    entries[code]?.side === side && (last || entries[code].mode === "C")
-  );
-  if (!record) return (
-    <div className="memory-slot">
-      <span>{label}</span>
-      <span className="memory-slot__empty">None yet</span>
-    </div>
-  );
-  const tone = `memory-slot--${side.toLowerCase()}`;
-  const source = (
-    <>
-      <span className="memory-slot__day">Day&nbsp;{record.day}</span>
-      <span className="memory-slot__side"><i className="side-marker">{side}</i></span>
-    </>
-  );
-  return (
-    <button className={`memory-slot ${tone}`} aria-haspopup="dialog" onClick={() => setReading({ record, code })}>
-      <span>{label}</span>
-      {source}
-    </button>
-  );
-}
-
 function LedgerReading({ record, code, onClose }) {
   const { day, entries, definitions } = record;
   const entry = entries[code];
   const definition = definitions?.[code];
-  const result = entry.null ? "Skipped" : notation(entry);
   const dialog = useRef(null);
   useLayoutEffect(() => {
     const reading = dialog.current;
@@ -1334,18 +1317,21 @@ function LedgerReading({ record, code, onClose }) {
 
   return (
     <dialog
-      className="app-dialog ledger-reading" ref={dialog} aria-labelledby="record-heading"
+      className="app-dialog ledger-reading" data-shape={markShape(entry)} ref={dialog} aria-labelledby="record-heading"
       onCancel={(event) => { event.preventDefault(); close(); }}
       onClick={(event) => { if (event.target === dialog.current) close(); }}
     >
       <div>
         <div className="panel-heading">
-          <h2 id="record-heading" tabIndex={-1}>Day {day} · {definition ? result : code}</h2>
+          <h2 id="record-heading" tabIndex={-1}>
+            <LedgerMark entry={entry} decorative={entry.null} />
+            Day {day}{entry.null && " · Void"}
+          </h2>
           <button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" /></button>
         </div>
         {definition && <WagerIdentity wager={definition} meta={`Revision ${definition.revision}`} />}
         {definition && !entry.null && <SideDefinition wager={definition} side={entry.side} />}
-        {!definition && <p>{result}</p>}
+        {!definition && <p>{code}{!entry.null && ` · Side ${entry.side}`}</p>}
       </div>
     </dialog>
   );
@@ -1375,33 +1361,38 @@ function revealFocus({ target, relatedTarget }) {
 
 // The ordered trace stays still when the user reads a cell or follows a column.
 const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setReading }) {
-  const firstRow = displayLedger.findIndex((day) => Object.keys(day.entries).length > 0);
-  const firstCell = wagerColumns.find((wager) => displayLedger[firstRow]?.entries[wager.code]);
+  const body = useRef(null);
+  // Arrow keys move the single tab stop. A day recorded by another tab
+  // should leave that stop in place when it adds a row above it.
+  useLayoutEffect(() => {
+    if (!body.current.querySelector('button[tabindex="0"]')) {
+      const first = body.current.querySelector("button");
+      if (first) first.tabIndex = 0;
+    }
+  }, [displayLedger, wagerColumns]);
   return (
-    <tbody>
-      {displayLedger.map((record, row) => (
+    <tbody ref={body}>
+      {displayLedger.map((record) => (
         <tr key={record.day}>
           <th scope="row">{String(record.day).padStart(3, "0")}</th>
           {wagerColumns.map((wager) => {
             const entry = record.entries[wager.code];
             const definition = record.definitions?.[wager.code];
-            const code = entry ? notation(entry) : "";
-            const result = entry && !entry.null ? `Flip ${entry.mode} · Side ${entry.side}` : "Skipped";
             const detail = definition && entry && !entry.null
-              ? `${readSide(definition, entry.side).text} · ${result} · Revision ${definition.revision}`
-              : result;
+              ? `${readSide(definition, entry.side).text} · Revision ${definition.revision}`
+              : undefined;
             return (
               <td key={wager.code}>
                 {entry && (
                   <button
-                    className={ledgerCodeClass(code)}
-                    tabIndex={row === firstRow && firstCell === wager ? 0 : -1}
-                    aria-label={`${code} · Day ${record.day} · ${wager.code} · ${detail}`}
+                    className="ledger-code"
+                    tabIndex={-1}
+                    aria-label={`Day ${record.day} · ${wager.code} · ${markLabel(entry)}`}
                     aria-haspopup="dialog"
                     title={detail}
                     onClick={() => setReading({ record, code: wager.code })}
                   >
-                    {code}
+                    <LedgerMark entry={entry} decorative />
                   </button>
                 )}
               </td>
@@ -1416,6 +1407,10 @@ const LedgerRows = memo(function LedgerRows({ displayLedger, wagerColumns, setRe
 function LedgerSurface({ wagers, ledger, day, navigate }) {
   const [reading, setReading] = useState(null);
   const [selected, setSelected] = useState(null);
+  const openEntry = useCallback((selection) => {
+    setSelected(selection.code);
+    setReading(selection);
+  }, []);
   const displayLedger = useMemo(
     () => [...ledger].sort((left, right) => right.day - left.day),
     [ledger],
@@ -1429,15 +1424,14 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
 
   const selectedWager =
     wagerColumns.find((wager) => wager.code === selected) || wagerColumns[0] || null;
-  const selectedMemory = selectedWager ? memory(ledger, selectedWager.code) : null;
 
-  function showMemory(event, code) {
+  function showColumn(event, code) {
     setSelected(code);
     // Anchor a short phone to the column headings if the pair is below
     // the dock. A keyboard user keeps their place on the selected button.
     if (event.detail && window.matchMedia("(max-width: 860px)").matches) {
       window.requestAnimationFrame(() => {
-        const pair = document.querySelector(".memory-pair");
+        const pair = document.querySelector(".memory-panel");
         const dock = document.querySelector(".primary-nav").getBoundingClientRect();
         if (pair && dock.top > window.innerHeight / 2 && pair.getBoundingClientRect().bottom > dock.top) {
           document.querySelector(".ledger-machine")?.scrollIntoView({
@@ -1463,7 +1457,7 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
           <p>{!day ? "Starting the next day records the current one."
             : reconciled(day) ? `Day ${day.day} is ready to record.` : `Day ${day.day} is still in progress.`}</p>
           <button className="button button--primary" onClick={() => navigate(destination)}>
-            Go to {NAVIGATION.find(({ id }) => id === destination).label}
+            {destination === "today" ? `Review Day ${day.day}` : destination === "coin" ? "Go to Coin" : "Go to Wagers"}
           </button>
         </div>
       </section>
@@ -1495,7 +1489,7 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
                     <th key={wager.code} scope="col">
                       <button
                         className={selectedWager?.code === wager.code ? "is-selected" : ""}
-                        onClick={(event) => showMemory(event, wager.code)}
+                        onClick={(event) => showColumn(event, wager.code)}
                         title={wager.scope}
                         aria-pressed={selectedWager?.code === wager.code}
                         aria-controls="wager-memory"
@@ -1506,25 +1500,15 @@ function LedgerSurface({ wagers, ledger, day, navigate }) {
                   ))}
                 </tr>
               </thead>
-              <LedgerRows displayLedger={displayLedger} wagerColumns={wagerColumns} setReading={setReading} />
+              <LedgerRows displayLedger={displayLedger} wagerColumns={wagerColumns} setReading={openEntry} />
             </table>
           </div>
-          <div className="ledger-legend" role="group" aria-label="Ledger key">
-            <span>Flip <i className="legend-flip">O</i> <i className="legend-flip legend-flip--c">C</i></span>
-            <span>Side <i className="legend-side--a">A</i> <i className="legend-side--b">B</i></span>
-            <span><b>∅</b> Skipped</span>
-          </div>
+          <LedgerKey />
         </div>
 
-        {selectedWager && selectedMemory ? (
+        {selectedWager ? (
           <div className="memory-panel" id="wager-memory" aria-live="polite" aria-atomic="true">
             <WagerIdentity key={selectedWager.code} wager={selectedWager} className="memory-panel__head" />
-            <div className="memory-pair">
-              {["L", "K"].map((key) => (
-                <MemorySlot key={key} ledger={ledger} code={selectedWager.code}
-                  reference={key} side={selectedMemory[key]} setReading={setReading} />
-              ))}
-            </div>
             {selectedWager.scope && (
               <div className="memory-panel__definitions" key={`sides-${selectedWager.code}`}>
                 <span className="eyebrow">
@@ -1593,14 +1577,11 @@ function runSimulation() {
     };
   });
   const series = simulate(0.5, 1024, Math.random);
-  const references = series.filter((step) => step.reference);
+  const circle = (step) => step.mode === "O";
   const chain = {
-    openCount: series.filter((step) => step.mode === "O").length,
-    conditionTotal: series.length,
-    lastCount: references.filter((step) => step.reference === "L").length,
-    referenceTotal: references.length,
-    recentOpen: series.slice(-20).filter((step) => step.mode === "O").length,
-    recentLast: references.slice(-20).filter((step) => step.reference === "L").length,
+    circles: series.filter(circle).length,
+    flipTotal: series.length,
+    recentCircles: series.slice(-20).filter(circle).length,
   };
   return { simulation, chain };
 }
@@ -1677,7 +1658,7 @@ function DataControls({ session, replaceData }) {
       <h2>Data</h2>
       <p>{session.temporary
         ? "Enable browser storage to restore a backup."
-        : "A backup includes your saved wagers, today’s results and the ledger."}</p>
+        : "A backup includes your wagers, the ledger, the current day and availability for the next day."}</p>
       <div className="data-actions">
         <SaveBackup state={session.state} />
         <input key={session.id} ref={picker} type="file" accept=".json,application/json" hidden onChange={readBackup} />
@@ -1717,10 +1698,7 @@ function DataControls({ session, replaceData }) {
 }
 
 function RuleSurface({ session, replaceData, onClose }) {
-  const [{ simulation, chain }, setRun] = useState(runSimulation);
-
-  const position = (value) => `${value * 100}%`;
-  const percent = (value) => `${Math.round(value * 100)}%`;
+  const [showSimulation, setShowSimulation] = useState(false);
 
   return (
     <section className="surface surface--rule">
@@ -1734,85 +1712,94 @@ function RuleSurface({ session, replaceData, onClose }) {
           <h2>Wagers</h2>
           <p>Give each wager a code for the ledger. In <strong>Scope</strong>, describe when the wager applies. Start <strong>X</strong> with a verb.</p>
           <StructureList />
-          <p>In a Range wager, the exact amount satisfies both sides.</p>
-          <p>Edits take effect when you start the next day. Earlier entries for the same code still count when a side is assigned.</p>
+          <p>Method changes how you reach the same result. With/Without changes what accompanies the action.</p>
+          <p>For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.</p>
+          <p>Edits take effect when you start the next day. Each code keeps its history.</p>
         </article>
 
         <article className="rule-card">
           <h2>Coin</h2>
-          <p>Select a wager to see both sides. Skip it if it doesn’t apply or either side is unavailable.</p>
-          <p>Drag the coin up past the marks and release it, or tap it and select <strong>Flip</strong>. If you skip every wager, select <strong>Start day</strong>.</p>
+          <p>Select a wager to see both sides. If the wager doesn’t apply or either side is unavailable, turn off <strong>Available</strong>. Once the day starts, that wager stays void.</p>
+          <p>Drag the coin up past the marks and release it, or tap it and select <strong>Flip</strong>. If all wagers are unavailable, select <strong>Start day</strong>.</p>
         </article>
 
         <article className="rule-card">
           <h2>Today</h2>
-          <p>When both sides appear, choose one. If a wager no longer applies or either side becomes unavailable, select <strong>Skip today</strong>.</p>
-          <p>You can change your selection or undo the skip until you record the day.</p>
+          <p>Today opens after the last flip. Choose a side wherever both appear. You can change your choice until the day is recorded.</p>
+          <p>If the wager no longer applies or either side becomes unavailable, select <strong>Mark unavailable</strong>. <strong>Mark available</strong> restores the original result. If both sides appear, choose again.</p>
         </article>
 
         <article className="rule-card">
           <h2>Ledger</h2>
-          <p>Starting the next day records the current one. The first letter shows the flip result (<strong>O</strong> or <strong>C</strong>). The second shows the side (<strong>A</strong> or <strong>B</strong>). <strong>∅</strong> means skipped.</p>
-          <p>Select a column heading to see the last side and the last C entry for that wager. Select an entry to read the wager as it was that day.</p>
+          <p>Days stay open past midnight. Starting the next day records the current one.</p>
+          <p>Select a mark to read that day’s entry or a column heading to see both sides of the wager.</p>
+          <LedgerKey />
+          <p>The shape shows the flip. The upper half is filled for A and the lower half for B. A blank cell means there was no entry.</p>
           <details className="rule-details">
-            <summary>How sides are assigned</summary>
-            <p>Each included wager gets its own flip. O and C are equally likely.</p>
-            <p>You can choose either side on <strong>O</strong> and on the first <strong>C</strong> recorded for that wager.</p>
-            <p>For each later C, a second fair flip selects either the last recorded side or the side in the last C entry. The opposite side is assigned. Skipped entries don’t count.</p>
+            <summary>How the flip works</summary>
+            <p>Each available wager has an equal chance of a circle or a square. A circle shows both sides.</p>
+            <p>The first square for each wager shows both sides. Later squares show one side. Void entries don’t count.</p>
           </details>
         </article>
 
-        <details className="rule-card rule-details">
+        <details className="rule-card rule-details" onToggle={(event) => {
+          if (event.currentTarget.open) setShowSimulation(true);
+        }}>
           <summary>Simulation</summary>
-          <p>The bars show the probability of each count in 20 flips of a fair coin. The highlighted bar marks the latest count.</p>
-          <div className="fair-distributions">
-            <FairDistribution
-              title="First flip"
-              outcome="O"
-              count={chain.openCount}
-              total={chain.conditionTotal}
-              observedInWindow={chain.recentOpen}
-            />
-            <FairDistribution
-              title="Second flip"
-              outcome="Last side"
-              count={chain.lastCount}
-              total={chain.referenceTotal}
-              observedInWindow={chain.recentLast}
-            />
-          </div>
-          <h2>Share of days with side A</h2>
-          <p>Each row simulates 365 days without skips. The first column gives the chance <i>p</i> of choosing A when both sides are available.</p>
-          <p>The long-run share is <strong className="operator">(2 + 3<i>p</i>) / 7</strong>. The shaded area covers <strong className="operator">2/7 to 5/7</strong>. A single run may fall outside that range.</p>
-          <div className="simulation" role="table" aria-label="Share of days with side A" aria-live="polite" aria-atomic="true">
-            <div className="simulation__head" role="row">
-              <span role="columnheader">Choose A (p)</span>
-              <span aria-hidden="true" />
-              <span role="columnheader">365 days</span>
-              <span role="columnheader">Long run</span>
-            </div>
-            {simulation.map((row) => (
-              <div className="simulation__row" role="row" key={row.p}>
-                <strong role="cell">{percent(row.p)}</strong>
-                <div className="simulation__track" aria-hidden="true">
-                  <i className="simulation__bounds" style={{ left: position(PI_MIN), right: position(1 - PI_MAX) }} />
-                  <i className="simulation__expected" style={{ left: position(row.theory) }} />
-                  <i className="simulation__observed" style={{ left: position(row.observed) }} />
-                </div>
-                <b role="cell">{percent(row.observed)}</b>
-                <span role="cell">{percent(row.theory)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="simulation__foot">
-            <p className="simulation__legend"><i /> 365 days <i /> Long run</p>
-            <button className="button button--quiet" onClick={() => setRun(runSimulation())}>Run again</button>
-          </div>
+          {showSimulation && <Simulation />}
         </details>
 
         <DataControls session={session} replaceData={replaceData} />
       </div>
     </section>
+  );
+}
+
+// Run on first opening. Keep the same sample when the section is folded.
+function Simulation() {
+  const [{ simulation, chain }, setRun] = useState(runSimulation);
+
+  const position = (value) => `${value * 100}%`;
+  const percent = (value) => `${Math.round(value * 100)}%`;
+
+  return (
+    <>
+      <p>Each bar shows the probability of that many circles in 20 flips. The highlighted bar shows the count in the last 20 flips.</p>
+      <FairDistribution
+        title="First flip"
+        outcome="Circles"
+        count={chain.circles}
+        total={chain.flipTotal}
+        observedInWindow={chain.recentCircles}
+      />
+      <h2>Share of days with side A</h2>
+      <p>Each row simulates 365 days with no void entries. The first column gives the chance <i>p</i> of choosing A when both sides appear.</p>
+      <p>The long-run share is <strong className="operator">(2 + 3<i>p</i>) / 7</strong>. The shaded area covers <strong className="operator">2/7 to 5/7</strong>. A single run may fall outside that range.</p>
+      <div className="simulation" role="table" aria-label="Share of days with side A" aria-live="polite" aria-atomic="true">
+        <div className="simulation__head" role="row">
+          <span role="columnheader">Choose A (p)</span>
+          <span aria-hidden="true" />
+          <span role="columnheader">365 days</span>
+          <span role="columnheader">Long run</span>
+        </div>
+        {simulation.map((row) => (
+          <div className="simulation__row" role="row" key={row.p}>
+            <strong role="cell">{percent(row.p)}</strong>
+            <div className="simulation__track" aria-hidden="true">
+              <i className="simulation__bounds" style={{ left: position(PI_MIN), right: position(1 - PI_MAX) }} />
+              <i className="simulation__expected" style={{ left: position(row.theory) }} />
+              <i className="simulation__observed" style={{ left: position(row.observed) }} />
+            </div>
+            <b role="cell">{percent(row.observed)}</b>
+            <span role="cell">{percent(row.theory)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="simulation__foot">
+        <p className="simulation__legend"><i /> 365 days <i /> Long run</p>
+        <button className="button button--quiet" onClick={() => setRun(runSimulation())}>Run again</button>
+      </div>
+    </>
   );
 }
 
@@ -1830,16 +1817,10 @@ function initialView(state) {
   return "coin";
 }
 
-// A second tab may recover a Ticket. It must not reveal a live result
-// ahead of the tab that committed it, nor play a second toss.
-function savedTicket({ pendingReveal, day, ledger, wagers }, initialPhase) {
-  if (!pendingReveal) return null;
-  return {
-    initialPhase,
-    dayNumber: day.day,
-    closingDay: ledger.find((record) => record.day === pendingReveal.closingDay),
-    ...boundEntries(wagers, day),
-  };
+// A second tab holds the result until the first tab finishes or the
+// reader requests it. Reloading or restoring never replays a toss.
+function savedReveal({ pendingReveal }, initialPhase) {
+  return pendingReveal ? { initialPhase, dayNumber: pendingReveal.day } : null;
 }
 
 export default function App() {
@@ -1889,7 +1870,7 @@ export default function App() {
       if (next === before) return;
       returnGrip.current = Boolean(document.activeElement?.closest(".coin-toss"));
       const savedResults = next.restoreRevision === next.state.revision;
-      adopt({ ...next, event: savedTicket(next.state, savedResults ? "settle" : "held") });
+      adopt({ ...next, event: savedReveal(next.state, savedResults ? "resume" : "held") });
     } catch {
       setMessage("ATDU couldn’t read the saved data. No changes were made.");
     }
@@ -1900,7 +1881,7 @@ export default function App() {
     const unsubscribe = watchState(refresh);
     startSession().then((first) => {
       if (!active) return;
-      adopt({ ...first, event: savedTicket(first.state, "settle") });
+      adopt({ ...first, event: savedReveal(first.state, "resume") });
       refresh();
     }).catch(() => {
       if (active) setMessage("ATDU couldn’t read the saved data. No changes were made.");
@@ -1916,7 +1897,7 @@ export default function App() {
   async function applyWrite(base, write, reveal) {
     if (saving.current || base !== current.current) return false;
     saving.current = true;
-    setMessage("");
+    if (!base.state.pendingReveal) setMessage("");
     let conflict = false;
     try {
       const next = await write();
@@ -1954,17 +1935,24 @@ export default function App() {
   // edits, each against its own predecessor. An intervening tab breaks
   // the chain. A Flip or Reset can never be queued.
   function saveChoice(change) {
-    const prior = choices.current;
-    const pending = prior
-      ? prior.then((base) => base && replaceState(change, null, base))
-      : replaceState(change);
+    async function apply(base) {
+      if (!base || base !== current.current || saving.current) return false;
+      // Compare with the preceding tap, even if the screen still shows
+      // the old selection. A repeated selection needs no new revision.
+      const next = change(base.state);
+      return next === base.state ? base : replaceState(() => next, null, base);
+    }
+    const pending = choices.current ? choices.current.then(apply) : apply(session);
     choices.current = pending;
     pending.then(() => { if (choices.current === pending) choices.current = null; });
     return pending;
   }
 
   function saveDay(update) {
-    return saveChoice((state) => ({ ...state, day: update(state.day) }));
+    return saveChoice((state) => {
+      const day = update(state.day);
+      return day === state.day ? state : { ...state, day };
+    });
   }
 
   function saveNextNull(update) {
@@ -1979,12 +1967,12 @@ export default function App() {
       const { ledger, day, nextNull, pendingReveal } = night;
       return { ...state, ledger, day, nextNull, pendingReveal };
     }, () => {
-      haptic([16, 28, 18]);
+      haptic(16);
       return {
         origin,
         dayNumber: night.day?.day,
         closingDay: night.closingDay,
-        ...boundEntries(session.state.wagers, night.day),
+        results: night.results,
         sound: startMechanicalSound(soundEnabled),
       };
     });
@@ -2003,7 +1991,7 @@ export default function App() {
 
   function replaceData(backup) {
     if (!backup) return replaceState(createEmptyAppState);
-    return applyWrite(session, () => restoreState(session, backup), () => savedTicket(backup, "settle"));
+    return applyWrite(session, () => restoreState(session, backup), () => savedReveal(backup, "resume"));
   }
 
   // A changed commitment disarms the old grip. Keep a keyboard user on
@@ -2086,7 +2074,7 @@ export default function App() {
               <button
                 key={item.id}
                 className={!rulesOpen && view === item.id ? "is-current" : ""}
-                onClick={() => { haptic(6); navigate(item.id); }}
+                onClick={() => navigate(item.id)}
                 aria-current={!rulesOpen && view === item.id ? "page" : undefined}
               >
                 <Icon name={item.id} />
@@ -2139,7 +2127,7 @@ export default function App() {
           {view === "ledger" && <LedgerSurface wagers={wagers} ledger={ledger} day={day} navigate={navigate} />}
         </div>
       </main>
-      {event && <FlipEvent key={session.id} {...event} wagers={wagers} notice={notice} onFinished={acknowledgeReveal} />}
+      {event && <FlipEvent key={session.id} {...event} wagers={wagers} notice={notice} saveError={Boolean(message)} onFinished={acknowledgeReveal} />}
     </div>
   );
 }

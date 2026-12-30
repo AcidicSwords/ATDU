@@ -14,7 +14,6 @@
   display: block;
   width: 100%;
   height: 100%;
-  filter: saturate(.35);
   will-change: transform;
   transform: translateY(calc(-55% * var(--rise))) scale(calc(1 + .11 * var(--rise)));
 }
@@ -31,6 +30,21 @@
     scale(calc(1 - .14 * var(--rise)), calc((.18 + .81 * var(--face)) * (1 - .49 * var(--rise))));
 }
 .field-figure .physical-coin { --diameter: 35%; }
+
+/* Contact lights the seat briefly, identically on either face. */
+.physical-coin[data-motion="land"]::after {
+  content: "";
+  position: absolute;
+  inset: -3%;
+  border: 1px solid #ffda8d;
+  border-radius: 50%;
+  box-shadow: 0 0 14px #f7bc5280, inset 0 0 8px #f7bc525c;
+  animation: contact .38s ease-out both;
+}
+@keyframes contact {
+  from { opacity: .92; transform: scale(.96); }
+  to { opacity: 0; transform: scale(1.4); }
+}
 
 /* The open field above the Coin is also its path. The two cuts at its
    edges mark the actual release threshold for this viewport. */
@@ -166,10 +180,13 @@
 .is-disabled :is(.coin-toss__scale, .coin-toss__lift, .coin-toss__label) { display: none; }
 .is-armed:not(.is-dragging) .coin-toss__token, .is-disabled .coin-toss__token { cursor: default; touch-action: auto; }
 .is-armed .coin-toss__scale::before, .is-armed .coin-toss__scale::after {
-  background: var(--ink);
-  box-shadow: 0 0 9px #e0dfdb91;
+  background: #ffe2a1;
+  box-shadow: 0 0 9px #ffd07899;
 }
-.is-armed .coin-toss__rail::before { border-color: #e0dfdb91; }
+.is-armed .coin-toss__rail::before {
+  border-color: #e5bb7099;
+  box-shadow: 0 0 18px #e5ad4217, inset 0 0 30px #e5ad4224;
+}
 @media (forced-colors: active) {
   /* The release marks must survive removal of the background gradients. */
   .coin-toss__scale::before, .coin-toss__scale::after { border-bottom: 2px solid CanvasText; }

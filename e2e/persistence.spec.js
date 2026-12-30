@@ -12,7 +12,7 @@ async function countTosses(context) {
     crypto.getRandomValues = (value) => {
       if (value instanceof Uint32Array && value.length === 1) {
         window.draws++;
-        return value.fill(0); // Open
+        return value.fill(0); // Heads
       }
       return random(value);
     };
@@ -54,7 +54,6 @@ async function flip(page) {
   await page.getByRole("slider").press("Enter");
   await page.locator(".flip-event").waitFor();
   await page.keyboard.press("Escape");
-  await button(page, "Go to Today").click();
   await page.locator(".day-wager").first().waitFor();
 }
 
@@ -91,9 +90,7 @@ test("two prepared Flips draw once and share the same receipt", async ({ page, c
   expect(saved.pendingReveal).toEqual({ day: 1, closingDay: null });
   expect(await state(other)).toEqual(saved);
   expect(await draws(page) + await draws(other)).toBe(1);
-  for (const tab of tabs) await tab.keyboard.press("Escape");
-  for (const tab of tabs) await expect(button(tab, "Go to Today")).toBeVisible();
-  await Promise.all(tabs.map((tab) => button(tab, "Go to Today").click()));
+  await Promise.all(tabs.map((tab) => button(tab, "Show results").click()));
   for (const tab of tabs) await expect(side(tab, "A")).toBeVisible();
   expect(await state(page)).toEqual({ ...saved, pendingReveal: null, revision: saved.revision + 1 });
 });
@@ -107,14 +104,29 @@ test("a remote Flip conceals the result, disarms the Coin and follows acknowledg
   await page.getByRole("slider").press("Enter");
   const held = other.getByRole("dialog");
   await expect(held).toBeVisible();
-  await expect(held).not.toContainText("Either side");
-  await expect(held.locator("canvas, .flip-readings, .register-state")).toHaveCount(0);
+  await expect(held).not.toContainText(/Heads|Tails/);
+  await expect(held.locator("canvas, .flip-readings, .day-wager")).toHaveCount(0);
   await expect(button(other, "Show results")).toBeVisible();
   await page.keyboard.press("Escape");
-  await button(page, "Go to Today").click();
   await expect(side(other, "A")).toBeVisible();
   await side(page, "A").click();
   await expect(side(other, "A")).toHaveAttribute("aria-pressed", "true");
+  expect(await draws(other)).toBe(0);
+});
+
+test("a second tab can open the saved day if the original tab closes during the flip", async ({ page, context }) => {
+  await countTosses(context);
+  await bind(page);
+  const other = await secondTab(context);
+  await page.getByRole("slider").press("End");
+  await page.getByRole("slider").press("Enter");
+  await expect(button(other, "Show results")).toBeVisible();
+  const saved = await state(other);
+  expect(saved.pendingReveal).toEqual({ day: 1, closingDay: null });
+  await page.close();
+  await button(other, "Show results").click();
+  await expect(side(other, "A")).toBeVisible();
+  expect(await state(other)).toEqual({ ...saved, pendingReveal: null, revision: saved.revision + 1 });
   expect(await draws(other)).toBe(0);
 });
 
@@ -123,13 +135,13 @@ test("a stale Reset confirmation never applies to a newer saved revision", async
   const other = await secondTab(context, true);
   await button(other, "Rules").click();
   await button(other, "Delete all data").click();
-  await button(page, "Skip").click();
-  await expect(button(page, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("switch").click();
+  await expect(page.getByRole("switch")).not.toBeChecked();
   const saved = await state(page);
   await button(other.getByRole("dialog"), "Delete all data").click();
   await expect(other.getByRole("dialog")).toBeHidden();
   await button(other, "Coin").click();
-  await expect(button(other, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await expect(other.getByRole("switch")).not.toBeChecked();
   expect(await state(other)).toEqual(saved);
 });
 
@@ -156,15 +168,17 @@ test("an armed Coin cannot draw across an unseen change in availability", async 
   const other = await secondTab(context, true);
   const slider = other.getByRole("slider");
   await slider.press("End");
-  await button(page, "Skip").click();
-  await expect(button(page, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("switch").click();
+  await expect(page.getByRole("switch")).not.toBeChecked();
   const before = await state(page);
   await slider.press("Enter");
-  await expect(button(other, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await expect(other.getByRole("switch")).not.toBeChecked();
   await expect(slider).toHaveAttribute("aria-valuenow", "0");
   expect(await draws(other)).toBe(0);
   expect(await state(other)).toEqual(before);
-  await flip(other);
+  await slider.press("End");
+  await slider.press("Enter");
+  await expect(other.locator(".day-wager")).toContainText("Void");
   expect(await draws(other)).toBe(0);
   expect((await state(other)).day.wagers.R.predeclared).toBe(true);
 });
@@ -182,8 +196,8 @@ test("a change elsewhere leaves the draft, caret and scroll position in place", 
     el.setSelectionRange(3, 6);
     return window.scrollY;
   });
-  await button(page, "Skip").click();
-  await expect(button(page, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("switch").click();
+  await expect(page.getByRole("switch")).not.toBeChecked();
   // Resume explicitly too. Inactive tabs may delay delivery of storage events.
   await other.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(field).toHaveValue("Still editing");
@@ -220,7 +234,7 @@ async function blockWrites(page) {
   });
 }
 
-test("a rejected write keeps the draft, Ticket and Today at their last saved step", async ({ page, context }) => {
+test("a rejected write keeps the draft, flip and Today at their last saved step", async ({ page, context }) => {
   await countTosses(context);
   await bind(page);
   const before = await state(page);
@@ -242,21 +256,23 @@ test("a rejected write keeps the draft, Ticket and Today at their last saved ste
   await page.getByRole("slider").press("End");
   await page.getByRole("slider").press("Enter");
   await page.locator(".flip-event").waitFor();
-  await page.keyboard.press("Escape");
-  const ticket = await state(page);
+  const pending = await state(page);
+  expect(pending.pendingReveal).toEqual({ day: 1, closingDay: null });
   await blockWrites(page);
-  await button(page, "Go to Today").click();
+  await page.keyboard.press("Escape");
   await expect(alert).toBeInViewport();
-  await expect(button(page, "Go to Today")).toBeVisible();
-  expect(await state(page)).toEqual(ticket);
+  await expect(button(page, "Retry")).toBeVisible();
+  await expect(button(page, "Save backup")).toBeVisible();
+  expect(await state(page)).toEqual(pending);
   await page.evaluate(() => window.restoreWrites());
-  await button(page, "Go to Today").click();
+  await button(page, "Retry").click();
   await side(page, "A").waitFor();
+  expect(await state(page)).toEqual({ ...pending, pendingReveal: null, revision: pending.revision + 1 });
   await blockWrites(page);
   await side(page, "A").click();
   await expect(alert).toBeInViewport();
   await expect(side(page, "A")).toHaveAttribute("aria-pressed", "false");
-  expect((await state(page)).day).toEqual(ticket.day);
+  expect((await state(page)).day).toEqual(pending.day);
   await page.evaluate(() => window.restoreWrites());
   await side(page, "B").click();
   await expect(side(page, "B")).toHaveAttribute("aria-pressed", "true");
@@ -316,7 +332,7 @@ test("replacing a snapshot at the same revision drops an armed grip and Reset co
     localStorage.setItem("atdu3-state", JSON.stringify(saved));
     window.dispatchEvent(new Event("focus"));
   }, changed);
-  await expect(button(page, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("switch")).not.toBeChecked();
   await expect(slider).toHaveAttribute("aria-valuenow", "0");
   await expect(slider).toBeFocused();
   await expect(other.getByRole("dialog")).toBeHidden();
@@ -332,7 +348,7 @@ test("stale bytes at the same revision still disarm the Coin before drawing", as
   const changed = { ...await state(page), nextNull: { R: true } };
   await page.evaluate((saved) => localStorage.setItem("atdu3-state", JSON.stringify(saved)), changed);
   await slider.press("Enter");
-  await expect(button(page, "Skip")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("switch")).not.toBeChecked();
   expect(await draws(page)).toBe(0);
   expect(await state(page)).toEqual(changed);
 });

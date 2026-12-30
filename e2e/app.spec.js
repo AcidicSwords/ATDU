@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 const definition = (code = "X", scope = "A bounded scope", act = "THE SHARED ACT") => ({
@@ -63,9 +64,11 @@ test("first use binds and revises one formally valid Wager", async ({ page }) =>
   const preview = page.locator(".builder__preview .side-copy");
   await action.fill("Check the lights");
   await expect(action).toBeFocused();
-  await expect(preview).toHaveText(["Check the lights", "Do not check the lights"]);
-  await expect(preview.locator('[data-term="X"]')).toHaveText(["Check the lights", "check the lights"]);
-  await expect(preview.locator(".operator")).toHaveText("Do not");
+  await expect(preview).toHaveText(["I will check the lights", "I will not check the lights"]);
+  await expect(preview.locator('[data-term="X"]')).toHaveText(["check the lights", "check the lights"]);
+  await expect(preview.locator(".reading-start")).toHaveText(["I will", "I will not"]);
+  await expect(preview.locator(".reading-lead")).toHaveText(["I will", "I will"]);
+  await expect(preview.locator(".operator")).toHaveText("not");
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
 
   await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
@@ -73,8 +76,8 @@ test("first use binds and revises one formally valid Wager", async ({ page }) =>
   await expect(action).toHaveValue("Check the lights");
   await action.fill("Check the LED panel");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.locator(".wager-list .side-copy")).toHaveText(["Check the LED panel", "Do not check the LED panel"]);
-  expect((await stored(page)).wagers[0].variables).toEqual({ action: "Check the LED panel" });
+  await expect(page.locator(".wager-list .side-copy")).toHaveText(["I will check the LED panel", "I will not check the LED panel"]);
+  expect((await stored(page)).wagers[0].variables).toEqual({ verb: "Check the LED panel" });
   await expectNoPageOverflow(page);
 });
 
@@ -93,6 +96,27 @@ test("editing an earlier Enactment preserves its activity wording", async ({ pag
   expect((await stored(page)).wagers[0].variables).toEqual({ act: "a sound check" });
 });
 
+test("an earlier wager keeps through on edit while a new Method uses via", async ({ page }) => {
+  const wager = {
+    ...definition("F", "After the meeting"), constructor: "BIFURCATION",
+    variables: { verb: "Send the file", routeA: "the portal", routeB: "Lee" },
+  };
+  await seed(page, { ...emptyState(), wagers: [wager] });
+  await page.goto("./");
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await click("Wagers");
+  await click("Edit");
+  await expect(page.getByRole("radio", { checked: true })).toHaveAccessibleName(/I will X through Y/);
+  await page.getByLabel(/Method B/).fill("Alex");
+  await click("Save changes");
+  await expect(page.locator(".wager-list .side-copy")).toHaveText([
+    "I will send the file through the portal", "I will send the file through Alex",
+  ]);
+  await click("New wager");
+  await page.getByRole("radio", { name: /Method/ }).check();
+  await expect(page.getByRole("radio", { checked: true })).toHaveAccessibleName(/I will X via Y/);
+});
+
 test("the editor keeps natural phrasing separate for each structure", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("./");
@@ -103,18 +127,20 @@ test("the editor keeps natural phrasing separate for each structure", async ({ p
   const inputs = page.locator(".builder__definition textarea");
   const preview = page.locator(".builder__preview .side-copy");
   await expect(inputs).toHaveValue("");
-  await expect(preview).toHaveText(["X", "Do not X"]);
+  await expect(preview).toHaveText(["I will X", "I will not X"]);
   await inputs.fill("Do not test the lights");
-  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“do not” appears twice on side B/);
+  await expect(inputs).toHaveAccessibleDescription(/follow “I will”/);
   await expect(inputs).toHaveValue("Do not test the lights");
+  await inputs.fill("I will test the lights");
+  await expect(inputs).toHaveAccessibleDescription(/“I will” appears twice on side A/);
   await inputs.fill("Test the lights");
-  await expect(preview).toHaveText(["Test the lights", "Do not test the lights"]);
+  await expect(preview).toHaveText(["I will test the lights", "I will not test the lights"]);
 
   await page.getByRole("radio", { name: /Precedence/ }).check();
   await expect(inputs.first()).toHaveValue("");
   await inputs.first().fill("Check the lights");
   await inputs.last().fill("filming starts");
-  const pair = ["Check the lights before filming starts", "Check the lights after filming starts"];
+  const pair = ["I will check the lights before filming starts", "I will check the lights after filming starts"];
   await expect(preview).toHaveText(pair);
   await page.getByRole("radio", { name: /Range/ }).check();
   await inputs.first().fill("Set the timer at");
@@ -123,14 +149,14 @@ test("the editor keeps natural phrasing separate for each structure", async ({ p
   await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“at most” appears twice/);
   await inputs.first().fill("Record for");
   await inputs.last().fill("15 minutes");
-  await expect(preview).toHaveText(["Record for at most 15 minutes", "Record for at least 15 minutes"]);
-  await page.getByRole("radio", { name: /Route/ }).check();
+  await expect(preview).toHaveText(["I will record for at most 15 minutes", "I will record for at least 15 minutes"]);
+  await page.getByRole("radio", { name: /Method/ }).check();
   await inputs.first().fill("Send the PDF");
-  await inputs.nth(1).fill("through the portal");
-  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“through” appears twice on side A/);
+  await inputs.nth(1).fill("via the portal");
+  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“via” appears twice on side A/);
   await inputs.nth(1).fill("the portal");
   await inputs.last().fill("the app");
-  await expect(preview).toHaveText(["Send the PDF through the portal", "Send the PDF through the app"]);
+  await expect(preview).toHaveText(["I will send the PDF via the portal", "I will send the PDF via the app"]);
 
   await page.getByRole("radio", { name: /Enactment/ }).check();
   await expect(inputs).toHaveValue("Test the lights");
@@ -138,7 +164,7 @@ test("the editor keeps natural phrasing separate for each structure", async ({ p
   await expect(preview).toHaveText(pair);
   await click("Save wager");
   await expect(page.locator(".wager-list .side-copy")).toHaveText(pair);
-  expect((await stored(page)).wagers[0].variables).toEqual({ act: "Check the lights", anchor: "filming starts" });
+  expect((await stored(page)).wagers[0].variables).toEqual({ verb: "Check the lights", anchor: "filming starts" });
   await click("Edit");
   await page.getByRole("radio", { name: /Enactment/ }).check();
   await expect(inputs).toHaveValue("");
@@ -155,12 +181,45 @@ test("the five structures share a tab stop and arrow keys select a pair", async 
   await expect(group.getByRole("radio")).toHaveCount(5);
   await page.getByLabel("Scope", { exact: true }).press("Tab");
   await expect(selected).toBeFocused();
-  await expect(selected).toHaveAccessibleName(/Enactment.*Side A X.*Side B Do not X/);
+  await expect(selected).toHaveAccessibleName(/Enactment.*Side A I will X.*Side B I will not X/);
   await page.keyboard.press("ArrowDown");
-  await expect(selected).toHaveAccessibleName(/Route/);
+  await expect(selected).toHaveAccessibleName(/Method/);
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("X — Action")).toBeFocused();
-  await expect(page.locator(".builder__preview .side-copy")).toHaveText(["X through Y", "X through Z"]);
+  await expect(page.locator(".builder__preview .side-copy")).toHaveText(["I will X via Y", "I will X via Z"]);
+});
+
+test("the final field and both readings fit above the phone navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  await page.getByRole("button", { name: "New wager" }).click();
+  await page.getByLabel("Code", { exact: true }).fill("S");
+  await page.getByLabel("Scope", { exact: true }).fill("After dinner");
+  await page.getByRole("radio", { checked: true }).press("Enter");
+  await page.keyboard.type("Close the window");
+  await expect(page.locator(".builder__preview .side-copy")).toHaveText([
+    "I will close the window", "I will not close the window",
+  ]);
+  const field = page.locator('textarea[name="X"]');
+  await expect(field).toBeFocused();
+  const header = await page.locator(".app-header").boundingBox();
+  const dock = await page.locator(".primary-nav").boundingBox();
+  const sides = await page.locator(".builder__preview .wager-geometry").boundingBox();
+  expect((await field.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+  expect(sides.y + sides.height).toBeLessThanOrEqual(dock.y);
+});
+
+test("enlarged navigation fits at the desktop breakpoint and on a wide display", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "New wager" }).click();
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [861, 1024, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator(".app-bar").evaluate((bar) =>
+      [bar, ...bar.querySelectorAll("button")].every((el) => el.scrollWidth <= el.clientWidth + 1));
+    expect(fits, `Header at ${width}px`).toBe(true);
+  }
 });
 
 test("Enter advances through a wager without submitting unfinished fields", async ({ page }) => {
@@ -187,7 +246,7 @@ test("Enter advances through a wager without submitting unfinished fields", asyn
     await field.press("Enter");
   }
   await expect(page.locator(".wager-ticket .side-copy")).toHaveText([
-    "Reach the station through the park", "Reach the station through the square",
+    "I will reach the station via the park", "I will reach the station via the square",
   ]);
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
 });
@@ -201,7 +260,7 @@ test("With/Without reads the same in the editor, Coin, Today and a saved ledger 
   await page.getByLabel("Scope", { exact: true }).fill("In rehearsal");
   await page.getByRole("radio", { name: /With\/Without/ }).check();
   const preview = page.locator(".builder__preview .side-copy");
-  await expect(preview).toHaveText(["X with Y", "X without Y"]);
+  await expect(preview).toHaveText(["I will X with Y", "I will X without Y"]);
   const action = page.getByLabel("X — Action");
   const condition = page.locator('textarea[name="Y"]');
   await action.fill("Play the piece");
@@ -210,7 +269,7 @@ test("With/Without reads the same in the editor, Coin, Today and a saved ledger 
   await condition.fill("with an audience");
   await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“with” appears twice on side A/);
   await condition.fill("an audience");
-  const pair = ["Play the piece with an audience", "Play the piece without an audience"];
+  const pair = ["I will play the piece with an audience", "I will play the piece without an audience"];
   await expect(preview).toHaveText(pair);
   await page.getByRole("radio", { name: /Precedence/ }).check();
   await expect(action).toHaveValue("");
@@ -220,6 +279,39 @@ test("With/Without reads the same in the editor, Coin, Today and a saved ledger 
   await expect(page.locator(".wager-list .side-copy")).toHaveText(pair);
   expect((await stored(page)).wagers[0].variables.condition).toBe("an audience");
   await checkRehearsalPair(page, pair);
+});
+
+test("earlier wording survives an edit, a change of structure and a ledger download", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  const earlier = { ...definition("L", "On the way home"), variables: { action: "Stop at the library" } };
+  await seed(page, { ...emptyState(), wagers: [earlier], ledger: historyWith(earlier, ["OB"]) });
+  await page.goto("./");
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await click("Wagers");
+  await click("Edit");
+  const preview = page.locator(".builder__preview .side-copy");
+  await expect(preview).toHaveText(["Stop at the library", "Do not stop at the library"]);
+  await page.locator('textarea[name="X"]').fill("Return the book");
+  await page.getByRole("radio", { name: /Precedence/ }).check();
+  await page.locator('textarea[name="X"]').fill("Return the book");
+  await page.locator('textarea[name="Y"]').fill("lunch");
+  await page.getByRole("radio", { name: /Enactment/ }).check();
+  await expect(preview).toHaveText(["Return the book", "Do not return the book"]);
+  await page.getByRole("radio", { name: /Precedence/ }).check();
+  await expect(preview).toHaveText(["I will return the book before lunch", "I will return the book after lunch"]);
+  await expectNoPageOverflow(page);
+  await click("Save changes");
+  await expect(page.locator(".wager-list")).toBeVisible();
+  await click("Ledger");
+  await page.locator("tbody button").click();
+  await expect(page.getByRole("dialog")).toContainText("Do not stop at the library");
+  await page.keyboard.press("Escape");
+  const file = page.waitForEvent("download");
+  await click("Export");
+  const text = await readFile(await (await file).path(), "utf8");
+  expect(text).toContain("B: I will return the book after lunch");
+  expect(text).toContain("B: Do not stop at the library");
+  expect(text).toContain("L ◒ r1");
 });
 
 test("editing an earlier With/Without preserves its original use of a tool", async ({ page }) => {
@@ -265,15 +357,13 @@ async function checkRehearsalPair(page, pair) {
     await click("Show results");
   };
   await flip();
-  await expect(page.locator(".register-state .side-copy")).toHaveText(pair);
-  await click("Go to Today");
   await expect(page.locator(".side-control .side-copy")).toHaveText(pair);
   await page.locator(".side-control--b").click();
   await expect(page.locator(".side-control--b")).toHaveAttribute("aria-pressed", "true");
   await click("Go to Coin");
   await expect(page.getByRole("heading", { name: "Prepare Day 2" })).toBeVisible();
   await flip();
-  await click("Go to Today");
+  await expect(page.locator(".today-heading h1")).toHaveText("Day 2");
   await click("Ledger");
   await page.locator("tbody .ledger-code").click();
   await expect(page.locator(".ledger-reading .side-copy")).toHaveText(pair[1]);
@@ -308,7 +398,7 @@ test("Today reopens with the chosen Side and saves revisions until the next Flip
   expect((await stored(page)).ledger).toEqual([]);
 });
 
-test("keyboard Coin commitment persists before reveal and refresh restores the fixed ticket", async ({ page }) => {
+test("a keyboard flip saves before the reveal and reload goes straight to Today", async ({ page }) => {
   const state = emptyState();
   state.wagers = [definition()];
   await seed(page, state);
@@ -325,17 +415,14 @@ test("keyboard Coin commitment persists before reveal and refresh restores the f
   expect(persisted.pendingReveal).toEqual({ day: 1, closingDay: null });
   expect(persisted.day.day).toBe(1);
 
-  await page.getByRole("button", { name: "Show results" }).click();
-  await expect(page.locator("#ticket-heading")).toHaveText("Day 1");
   await page.reload();
-  await expect(page.locator("#ticket-heading")).toHaveText("Day 1");
-  await page.getByRole("button", { name: "Go to Today" }).click();
-  await expect(page.getByRole("heading", { name: "Day 1" })).toBeVisible();
+  await expect(page.locator(".today-heading h1")).toHaveText("Day 1");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const acknowledged = await page.evaluate(() => JSON.parse(localStorage.getItem("atdu3-state")));
-  expect(acknowledged.pendingReveal).toBeNull();
+  expect(acknowledged).toEqual({ ...persisted, pendingReveal: null, revision: persisted.revision + 1 });
 });
 
-test("both an open wager and a first C show the same two sides through Today", async ({ page }) => {
+test("a circle and the first square both offer two sides on landing and Today", async ({ page }) => {
   await holdClock(page);
   await page.setViewportSize({ width: 320, height: 568 });
   const wagers = [definition("P", "On a call", "a sound check"), definition("R", "At the venue", "a camera check")];
@@ -356,17 +443,30 @@ test("both an open wager and a first C show the same two sides through Today", a
   for (const wager of wagers) {
     await next.click();
     await expect(dialog).toHaveAttribute("data-phase", "load");
+    const pair = dialog.locator(".flip-readings");
+    await expect(pair).not.toHaveAttribute("data-shape");
+    const marker = pair.locator(".side-marker").first();
+    await expect(marker).toHaveCSS("border-top-width", "0px");
     await next.click();
     await expect(dialog).toHaveAttribute("data-phase", "land");
-    await expect(dialog.locator(".flip-either")).toHaveText("Either side");
+    await expect(pair).toHaveAttribute("data-shape", wager.code === "P" ? "circle" : "square");
+    await expect(marker).toHaveCSS("border-top-width", "1px");
+    await expect(pair).toContainText(wager.code === "P" ? "Circle" : "Square");
+    await expect(dialog).not.toContainText(/Heads|Tails|reference|inver/i);
     await expect(dialog.locator(".side-copy")).toHaveText([
       "Do " + wager.variables.act, "Do not do " + wager.variables.act,
     ]);
     await expect(dialog.locator(".locked-resolution")).toHaveCount(0);
   }
   await next.click();
-  await expect(dialog.locator(".day-wager__head small")).toHaveText(["Either side", "Either side"]);
-  await dialog.getByRole("button", { name: "Go to Today" }).click();
+  await expect(page.locator(".today-heading h1")).toHaveText("Day 1");
+  await expect(page.locator(".day-wager").first()).toHaveAttribute("data-shape", "circle");
+  await expect(page.locator(".day-wager").last()).toHaveAttribute("data-shape", "square");
+  await expect(page.locator(".day-wager").first()).toHaveAccessibleName("P · On a call · Circle");
+  await expect(page.locator(".day-wager").last()).toHaveAccessibleName("R · At the venue · Square");
+  await expect(page.getByRole("status")).toHaveText("2 choices left");
+  await expect(page.locator(".day-wager__head small")).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
   await expect(page.locator(".day-wager__actions span")).toHaveText(["Choose a side", "Choose a side"]);
   await expect(page.locator(".side-control")).toHaveCount(4);
   const { day } = await stored(page);
@@ -376,25 +476,26 @@ test("both an open wager and a first C show the same two sides through Today", a
   await expectNoPageOverflow(page);
 });
 
-test("skipping before a flip bypasses the toss and applies for the full day", async ({ page }) => {
+test("a wager marked unavailable before the flip stays void all day", async ({ page }) => {
   const state = emptyState();
   state.wagers = [definition()];
   await seed(page, state);
   await page.goto("./");
-  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  const available = page.getByRole("switch", { name: "Available for Day 1 · X" });
+  await expect(available).toBeChecked();
+  await available.press("Space");
+  await expect(available).not.toBeChecked();
+  await expect(available).toHaveText("Unavailable");
   const coin = page.getByRole("slider", { name: /Start Day 1/ });
   await coin.focus();
   await coin.press("End");
   await coin.press("Enter");
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.locator("dialog canvas")).toHaveCount(0);
-  await expect(page.locator(".event-reveal-all")).toHaveCount(0);
-  await expect(page.locator("#ticket-heading")).toHaveText("Day 1");
-  await expect(page.getByRole("dialog", { name: "Day 1 results" })).toContainText("Skipped");
-  await page.getByRole("button", { name: "Go to Today" }).click();
-  await expect(page.locator(".day-wager .null-object span")).toHaveText("Skipped");
+  await expect(page.locator(".day-wager .null-object span")).toHaveText("Void");
+  await expect(page.locator(".day-wager")).not.toHaveAttribute("data-shape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await stored(page)).pendingReveal).toBeNull();
   await expect(page.locator(".day-wager button")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Undo skip" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mark available" })).toHaveCount(0);
 });
 
 test("twenty maximum-length Wagers and every surface stay inside supported viewports", async ({ page }) => {
@@ -443,7 +544,7 @@ test("a long term stays fully visible while editing, reflowing and binding", asy
   await page.getByLabel("Scope", { exact: true }).fill(scope);
   const act = page.getByLabel(/X — Act/);
   await act.fill("ﬃ".repeat(24) + "X");
-  await expect(page.locator(".wager-ticket .side-copy")).toHaveText(["X", "Do not X"]);
+  await expect(page.locator(".wager-ticket .side-copy")).toHaveText(["I will X", "I will not X"]);
   await act.press("Enter");
   await expect(page.getByText("73 characters. The limit is 72.")).toBeVisible();
   await expect(act).toBeFocused();
@@ -458,7 +559,7 @@ test("a long term stays fully visible while editing, reflowing and binding", asy
     await expectNoPageOverflow(page);
   }
   await act.press("Enter");
-  await expect(page.locator(".wager-ticket .side-copy")).toHaveText([term, `Do not ${term}`]);
+  await expect(page.locator(".wager-ticket .side-copy")).toHaveText([`I will ${term}`, `I will not ${term}`]);
   await expect(page.locator(".wager-ticket")).toContainText(scope);
 });
 
@@ -467,17 +568,17 @@ test("an authored operator remains part of its term while the structural operato
   await page.getByRole("button", { name: "New wager" }).click();
   await page.getByLabel("Code", { exact: true }).fill("T");
   await page.getByLabel("Scope", { exact: true }).fill("A shared field");
-  await page.getByRole("radio", { name: /X through Y/ }).check();
-  await page.getByLabel("X — Action").fill("A THROUGH B");
-  await page.getByLabel(/First route/).fill("C");
-  await page.getByLabel(/Second route/).fill("D THROUGH E");
+  await page.getByRole("radio", { name: /X via Y/ }).check();
+  await page.getByLabel("X — Action").fill("A VIA B");
+  await page.getByLabel(/Method A/).fill("C");
+  await page.getByLabel(/Method B/).fill("D VIA E");
   const readings = page.locator(".side-copy");
-  await expect(readings.locator('[data-term="X"]')).toHaveText(["A THROUGH B", "A THROUGH B"]);
-  await expect(readings.locator(".operator")).toHaveText(["through", "through"]);
-  await expect(readings.locator('[data-term="Z"]')).toHaveText("D THROUGH E");
+  await expect(readings.locator('[data-term="X"]')).toHaveText(["A VIA B", "A VIA B"]);
+  await expect(readings.locator(".operator")).toHaveText(["via", "via"]);
+  await expect(readings.locator('[data-term="Z"]')).toHaveText("D VIA E");
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
   await expect(page.locator(".wager-list .side-copy")).toHaveText([
-    "A THROUGH B through C", "A THROUGH B through D THROUGH E",
+    "I will A VIA B via C", "I will A VIA B via D VIA E",
   ]);
 });
 
@@ -487,36 +588,36 @@ test("Rules preserves a draft and each Structure derives its two readings", asyn
   await button("New wager").click();
   await page.getByLabel("Code", { exact: true }).fill("R");
   await page.getByLabel("Scope", { exact: true }).fill("A shared field");
-  await page.getByRole("radio", { name: /X through Y/ }).check();
+  await page.getByRole("radio", { name: /X via Y/ }).check();
   await page.getByLabel("X — Action").fill("Q");
-  await expect(page.locator(".builder__preview .side-copy")).toHaveText(["Q through Y", "Q through Z"]);
+  await expect(page.locator(".builder__preview .side-copy")).toHaveText(["I will Q via Y", "I will Q via Z"]);
   await button("Rules").click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByLabel("X — Action")).toHaveValue("Q");
-  await page.getByLabel(/First route/).fill("U");
-  await page.getByLabel(/Second route/).fill("U");
+  await page.getByLabel(/Method A/).fill("U");
+  await page.getByLabel(/Method B/).fill("U");
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
-  await expect(page.getByLabel(/First route/)).toBeFocused();
-  await page.getByLabel(/Second route/).fill("V");
+  await expect(page.getByLabel(/Method A/)).toBeFocused();
+  await page.getByLabel(/Method B/).fill("V");
   const readings = page.locator(".builder__preview .side-copy");
-  await expect(readings).toHaveText(["Q through U", "Q through V"]);
+  await expect(readings).toHaveText(["I will Q via U", "I will Q via V"]);
   await page.getByRole("radio", { name: /X at most Y/ }).check();
   await page.getByLabel(/X — Action/).fill("Q");
   await page.getByLabel(/Amount/).fill("U");
-  await expect(readings).toHaveText(["Q at most U", "Q at least U"]);
+  await expect(readings).toHaveText(["I will Q at most U", "I will Q at least U"]);
   await page.getByRole("radio", { name: /X before Y/ }).check();
   await page.getByLabel(/X — Action/).fill("Q");
   await page.getByLabel(/Time or event/).fill("U");
-  await expect(readings).toHaveText(["Q before U", "Q after U"]);
+  await expect(readings).toHaveText(["I will Q before U", "I will Q after U"]);
   await page.getByRole("radio", { name: /Enactment/ }).check();
   await expect(page.getByLabel("X — Action")).toHaveValue("");
-  await expect(readings).toHaveText(["X", "Do not X"]);
+  await expect(readings).toHaveText(["I will X", "I will not X"]);
   await page.getByLabel("X — Action").fill("Check the sound");
-  await expect(readings).toHaveText(["Check the sound", "Do not check the sound"]);
-  await page.getByRole("radio", { name: /X through Y/ }).check();
-  await expect(readings).toHaveText(["Q through U", "Q through V"]);
+  await expect(readings).toHaveText(["I will check the sound", "I will not check the sound"]);
+  await page.getByRole("radio", { name: /X via Y/ }).check();
+  await expect(readings).toHaveText(["I will Q via U", "I will Q via V"]);
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
-  await expect(page.locator(".wager-list .side-copy")).toHaveText(["Q through U", "Q through V"]);
+  await expect(page.locator(".wager-list .side-copy")).toHaveText(["I will Q via U", "I will Q via V"]);
 });
 
 const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("atdu3-state")));
@@ -530,7 +631,7 @@ function historyWith(wager, entries) {
   }));
 }
 
-test("the first Constrained Side is authored even after an Open history", async ({ page }) => {
+test("after a run of circles the first square still offers both sides and records a square", async ({ page }) => {
   const wager = definition();
   await seed(page, {
     ...emptyState(),
@@ -542,7 +643,8 @@ test("the first Constrained Side is authored even after an Open history", async 
     },
   });
   await page.goto("./");
-  await expect(page.locator(".day-wager--constrained")).toContainText("Choose a side");
+  await expect(page.locator(".day-wager")).toHaveAttribute("data-shape", "square");
+  await expect(page.locator(".day-wager")).toContainText("Choose a side");
   await page.getByRole("button", { name: /Side A/ }).click();
   await goToCoin(page);
   await page.getByRole("button", { name: "Review Day 3", exact: true }).click();
@@ -553,12 +655,14 @@ test("the first Constrained Side is authored even after an Open history", async 
   const before = await stored(page);
   expect(before.ledger).toHaveLength(2);
   expect(before.day.wagers.X).toMatchObject({ seed: true, mode: "C", side: "B" });
-  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("switch", { checked: true }).click();
   const slider = page.getByRole("slider");
   await slider.press("End");
   await slider.press("Enter");
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.locator(".today-heading h1")).toHaveText("Day 4");
   expect((await stored(page)).ledger[2].entries.X).toEqual({ mode: "C", side: "B" });
+  await page.getByRole("button", { name: "Ledger", exact: true }).click();
+  await expectMark(page.locator("tbody .ledger-code").first(), "square", "B");
 });
 
 test("only a deliberate release commits, and tapping to lift stays reversible", async ({ page }) => {
@@ -606,9 +710,9 @@ test("only a deliberate release commits, and tapping to lift stays reversible", 
   await page.getByRole("button", { name: "Lift coin" }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   await token.press("End");
-  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("switch", { checked: true }).click();
   await expect(token).toHaveAttribute("aria-valuenow", "0");
-  await page.getByRole("button", { name: "Include", exact: true }).click();
+  await page.getByRole("switch", { checked: false }).click();
   expect((await stored(page)).day).toBeNull();
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -686,7 +790,7 @@ test("a first flip with one wager keeps the gesture and its instruction in view"
   }
 });
 
-test("enlarged text leaves both actions reachable when every wager is skipped", async ({ page }) => {
+test("enlarged text leaves both actions reachable when every wager is unavailable", async ({ page }) => {
   const wagers = ["X", "Y", "Z"].map((code) => definition(code));
   const bound = Object.fromEntries(wagers.map((wager) => [
     wager.code, { mode: "O", side: "A", definition: snapshot(wager) },
@@ -731,7 +835,7 @@ test("a lifted Coin keeps Cancel and Flip above the phone navigation", async ({ 
   expect((await stored(page)).day).toBeNull();
 });
 
-test("a saved Flip still opens its Ticket if the audio device fails", async ({ page }) => {
+test("Show results opens Today even when the audio device fails", async ({ page }) => {
   await seed(page, { ...emptyState(), wagers: [definition()] });
   await page.addInitScript(() => {
     window.AudioContext = class {
@@ -749,10 +853,10 @@ test("a saved Flip still opens its Ticket if the audio device fails", async ({ p
   await page.getByRole("button", { name: "Flip", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Show results" }).click();
-  await expect(dialog.locator("#ticket-heading")).toHaveText("Day 1");
+  await expect(page.locator(".today-heading h1")).toHaveText("Day 1");
   const receipt = await page.evaluate(() => window.atAudioStart);
   expect(receipt.pendingReveal).toEqual({ day: 1, closingDay: null });
-  expect(await stored(page)).toEqual(receipt);
+  expect(await stored(page)).toEqual({ ...receipt, pendingReveal: null, revision: receipt.revision + 1 });
 });
 
 async function forceC(page) {
@@ -827,15 +931,15 @@ test("a saved Flip draws a reference even when both memories agree, then resumes
   await expect(readings).toHaveCount(2);
   await page.clock.runFor(600);
   await expect(dialog).toHaveAttribute("data-phase", "land");
+  await expect(dialog.locator(".flip-readings")).toHaveAttribute("data-shape", "square");
   await expect(readings).toHaveText(["Do not do THE SHARED ACT"]);
   await expect(dialog.locator(".locked-resolution .side-marker")).toBeInViewport({ ratio: 1 });
   await expect(dialog).not.toContainText(/Earlier scope|Day 1|Day 2|reference|inver|decid/i);
   await page.reload();
-  await expect(dialog.locator("#ticket-heading")).toHaveText("Day 3");
-  await expect(dialog.locator(".side-copy")).toHaveText(["Do not do THE SHARED ACT"]);
-  expect(await stored(page)).toEqual(committed);
+  await expect(page.locator(".today-heading h1")).toHaveText("Day 3");
+  await expect(page.locator(".day-wager")).toHaveAttribute("data-shape", "square");
+  expect(await stored(page)).toEqual({ ...committed, pendingReveal: null, revision: committed.revision + 1 });
   expect(await page.evaluate(() => window.draws)).toBe(0);
-  await dialog.getByRole("button", { name: "Go to Today" }).click();
   await expect(page.locator(".locked-resolution")).toContainText("Do not do THE SHARED ACT");
   await expect(page.getByRole("button", { name: /Side A|Side B/ })).toHaveCount(0);
 });
@@ -868,14 +972,52 @@ for (const reducedMotion of ["no-preference", "reduce"]) {
     await page.clock.runFor(480);
     await expect(dialog).toHaveAttribute("data-phase", "spin");
     // Sample a continuous arc, even when a busy browser would drop frames.
-    // Then let the live timer finish the toss and deliver the saved Ticket.
+    // Then let the live timer finish the toss and open Today without a click.
     await page.clock.runFor(440);
     const moving = reducedMotion === "no-preference";
     expect(await page.evaluate(() => window.faces.size)).toBe(moving ? 2 : 1);
     expect(await page.evaluate(() => window.edge)).toBe(moving);
     await page.clock.resume();
-    await expect(dialog.locator("#ticket-heading")).toHaveText("Day 1", { timeout: 15000 });
+    await expect(page.locator(".today-heading h1")).toHaveText("Day 1", { timeout: 15000 });
+    await expect(dialog).toHaveCount(0);
+    expect((await stored(page)).pendingReveal).toBeNull();
   });
+}
+
+test("a day recorded in another tab keeps the ledger's single keyboard position", async ({ page, context }) => {
+  const wager = { ...definition("M", "At rehearsal"), variables: { verb: "Record the take" } };
+  await seed(page, {
+    ...emptyState(), wagers: [wager], ledger: historyWith(wager, ["CA", "OB"]),
+    day: { day: 3, date: "", wagers: { M: { mode: "O", side: "A", definition: snapshot(wager) } } },
+  });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Ledger", exact: true }).click();
+  await page.locator("tbody button").first().press("ArrowDown");
+  await page.keyboard.press("Tab");
+  const stop = page.locator('tbody button[tabindex="0"]');
+  await expect(stop).toHaveAccessibleName(/Day 1/);
+  const other = await context.newPage();
+  await other.goto("./");
+  await goToCoin(other);
+  await other.getByRole("slider").press("End");
+  await other.getByRole("slider").press("Enter");
+  await page.locator(".flip-event").waitFor();
+  await other.keyboard.press("Escape");
+  await expect(other.locator(".today-heading h1")).toHaveText("Day 4");
+  await expect(page.locator(".flip-event")).toHaveCount(0);
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  await expect(stop).toHaveCount(1);
+  await expect(stop).toHaveAccessibleName(/Day 1/);
+  await stop.press("ArrowUp");
+  await expect(stop).toHaveAccessibleName(/Day 2/);
+});
+
+async function expectMark(container, shape, side) {
+  const mark = container.locator(".ledger-mark");
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveAttribute("data-shape", shape);
+  if (side) await expect(mark).toHaveAttribute("data-side", side);
+  else await expect(mark).not.toHaveAttribute("data-side");
 }
 
 test("a historical Ledger reading retains its Scope and revision on pointer and keyboard", async ({ page }) => {
@@ -887,46 +1029,94 @@ test("a historical Ledger reading retains its Scope and revision on pointer and 
   const memory = page.locator(".memory-panel");
   await expect(memory).toContainText("Scope two");
   const buttons = page.locator("tbody .ledger-code");
-  await expect(page.getByRole("group", { name: "Ledger key" }).locator("span")).toHaveText([
-    "Flip O C", "Side A B", "∅ Skipped",
-  ]);
-  await expect(buttons.first()).toHaveAccessibleName(/Day 2 .*Flip O · Side B/);
-  await expect(buttons.last()).toHaveAttribute("title", /Flip C · Side A/);
+  const key = page.getByRole("group", { name: "Ledger key" });
+  await expect(key.locator(":scope > span")).toHaveText(["A", "B", "Void"]);
+  await expect(buttons.first()).toHaveAccessibleName("Day 2 · X · Side B · Circle");
+  await expect(buttons.first()).toHaveAccessibleDescription("Do not do X · Revision 1");
+  await expect(buttons.last()).toHaveAccessibleName("Day 1 · X · Side A · Square");
+  await expect(buttons.last()).toHaveAttribute("title", "Do X · Revision 1");
   await buttons.first().click();
   const detail = page.getByRole("dialog");
   await expect(detail).toContainText("Scope one");
   await expect(detail).toContainText("Revision 1");
   await expect(detail).toContainText("Do not do X");
+  await expectMark(detail, "circle", "B");
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await buttons.first().focus();
   await page.keyboard.press("ArrowDown");
   await expect(buttons.last()).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(detail).toContainText("Day 1 · CA");
+  await expect(detail.getByRole("heading")).toHaveText("Day 1");
+  await expectMark(detail, "square", "A");
   await expect(detail).toContainText("Do X");
   await detail.getByRole("button", { name: "Close" }).click();
   await expect(memory).toContainText("Do Y");
   await expect(memory).toContainText("Current · Revision 2");
-  for (const [name, text] of [["Last side Day 2 B", "Do not do X"], ["Last C entry Day 1 A", "Do X"]]) {
-    const source = memory.getByRole("button", { name });
-    await source.press("Enter");
-    await expect(detail).toContainText("Scope one");
-    await expect(detail).toContainText(text);
-    await page.keyboard.press("Escape");
-    await expect(source).toBeFocused();
-  }
+  await expect(buttons.last()).toBeFocused();
+  await expect(memory).not.toContainText(/Last side|reference|inver/i);
 });
 
-test("agreeing memories keep their own Days, skipping a later Null", async ({ page }) => {
+test("the four marks match the key and distinguish a void from an empty cell", async ({ page }) => {
+  const x = definition("X");
+  const y = definition("Y", "During the session");
+  const ledger = historyWith(y, ["CA", "OB", "CB", "OA"]);
+  ledger.push({ day: 5, entries: { Y: { null: true } }, definitions: { Y: snapshot(y) } });
+  await seed(page, { ...emptyState(), wagers: [x, y], ledger });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Ledger", exact: true }).click();
+  const entries = page.locator("tbody .ledger-code");
+  const key = page.getByRole("group", { name: "Ledger key" });
+  const marks = [["void"], ["circle", "A"], ["square", "B"], ["circle", "B"], ["square", "A"]];
+  await expect(entries).toHaveCount(marks.length);
+  for (const [index, [shape, side]] of marks.entries()) {
+    await expectMark(entries.nth(index), shape, side);
+    const selector = side ? `[data-side="${side}"]` : "";
+    await expect(key.locator(`.ledger-mark[data-shape="${shape}"]${selector}`)).toBeVisible();
+  }
+  // Removing the side colours must still leave four distinct silhouettes.
+  const shapes = entries.locator(".ledger-mark[data-side]");
+  const silhouettes = await shapes.evaluateAll((nodes) => nodes.map((node) => {
+    const { borderRadius, transform, backgroundImage, color } = getComputedStyle(node);
+    return [borderRadius, transform, backgroundImage.replaceAll(color, "ink")].join(" ");
+  }));
+  expect(new Set(silhouettes).size).toBe(4);
+  await expect(page.locator("tbody td:first-of-type")).toHaveText(["", "", "", "", ""]);
+  await expect(page.locator("tbody td:first-of-type button")).toHaveCount(0);
+  await expect(entries.first()).toHaveAccessibleName("Day 5 · Y · Void");
+  await expect(entries.first()).not.toHaveAttribute("title");
+  await expect(entries.nth(1)).toHaveAccessibleName("Day 4 · Y · Side A · Circle");
+  await expect(entries.nth(2)).toHaveAccessibleName("Day 3 · Y · Side B · Square");
+  await entries.first().click();
+  await expect(page.getByRole("dialog")).toContainText("Day 5 · Void");
+  await expect(page.getByRole("dialog").locator(".side-copy")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".memory-panel")).toContainText(y.scope);
+  await expect(page.locator("thead button").last()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".memory-slot")).toHaveCount(0);
+});
+
+test("a void leaves earlier marks intact and the next square uses the saved history", async ({ page }) => {
   const wager = definition();
   const ledger = historyWith(wager, ["CB", "OB"]);
   ledger.push({ day: 3, entries: { X: { null: true } } });
   await seed(page, { ...emptyState(), wagers: [wager], ledger });
+  await forceC(page);
   await page.goto("./");
-  await page.getByRole("button", { name: "Ledger", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Last side Day 2 B" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Last C entry Day 1 B" })).toBeVisible();
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await click("Ledger");
+  const cells = page.locator("tbody .ledger-code");
+  await expectMark(cells.first(), "void");
+  await expectMark(cells.nth(1), "circle", "B");
+  await expectMark(cells.last(), "square", "B");
+  await click("Coin");
+  await click("Lift coin");
+  await click("Flip");
+  await page.locator(".flip-event").waitFor();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".locked-resolution .side-copy")).toHaveText("Do THE SHARED ACT");
+  expect((await stored(page)).day.wagers.X).toMatchObject({ mode: "C", side: "A", reference: "K" });
+  await expect(page.locator(".day-wager")).not.toContainText(/Last side|reference|inver/i);
 });
 
 test("the Ledger headings connect Wagers that never shared a Day", async ({ page }) => {
@@ -956,7 +1146,7 @@ test("the Ledger headings connect Wagers that never shared a Day", async ({ page
   await expect(page.locator("tbody button[tabindex='0']")).toHaveCount(1);
 });
 
-test("following a column on a short phone keeps the Code and both memory slots in view", async ({ page }) => {
+test("following a column on a short phone keeps the code and wager heading in view", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const wager = definition("X", "A Scope that wraps to a second line");
@@ -967,8 +1157,8 @@ test("following a column on a short phone keeps the Code and both memory slots i
   await column.click();
   await expect.poll(async () => {
     const dock = await page.locator(".primary-nav").boundingBox();
-    const last = await page.locator(".memory-slot").last().boundingBox();
-    return last.y + last.height <= dock.y;
+    const heading = await page.locator(".memory-panel__head").boundingBox();
+    return heading.y + heading.height <= dock.y;
   }).toBe(true);
   await expect(column).toBeInViewport({ ratio: 1 });
 });
@@ -983,7 +1173,7 @@ test("returning from a blocked Flip finds the unresolved Wager without choosing 
   await page.goto("./");
   const before = await stored(page);
   await page.getByRole("button", { name: "Coin", exact: true }).click();
-  await expect(page.getByText("1 wager left on Day 1.", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 choice left on Day 1.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to Today" }).press("Enter");
   const last = page.locator(".day-wager").last();
   await expect(last).toBeFocused();
@@ -994,7 +1184,7 @@ test("returning from a blocked Flip finds the unresolved Wager without choosing 
   await expect(last.locator(".side-control").first()).toBeFocused();
 });
 
-test("Open and the first Constrained choice give both Sides the same space", async ({ page }) => {
+test("a circle and the first square give both sides the same space", async ({ page }) => {
   const wagers = [definition("O"), definition("C")];
   const entries = wagers.map((w) => [w.code, {
     mode: w.code, side: null, seed: w.code === "C", definition: snapshot(w),
@@ -1041,10 +1231,12 @@ test("late Null suspends a fixed reading and Restore returns the same Side", asy
   await page.goto("./");
   const first = page.locator(".day-wager").first();
   await expect(first.locator(".locked-resolution")).toContainText("Do not do");
-  await first.getByRole("button", { name: "Skip today" }).click();
+  await first.getByRole("button", { name: "Mark unavailable" }).click();
   await expect(first.locator(".locked-resolution")).toHaveCount(0);
+  await expect(first).not.toHaveAttribute("data-shape");
   await page.reload();
-  await first.getByRole("button", { name: "Undo skip" }).click();
+  await first.getByRole("button", { name: "Mark available" }).click();
+  await expect(first).toHaveAttribute("data-shape", "square");
   await expect(first.locator(".locked-resolution")).toContainText("Do not do");
   await expect(first.locator(".side-control")).toHaveCount(0);
   expect((await stored(page)).day.wagers.X).toMatchObject(bound);
@@ -1054,10 +1246,10 @@ test("late Null suspends a fixed reading and Restore returns the same Side", asy
   await page.setViewportSize({ width: 580, height: 1000 });
   await page.evaluate(() => document.fonts.ready);
   const before = await first.boundingBox();
-  await page.locator(".day-wager").last().getByRole("button", { name: "Skip today" }).click();
+  await page.locator(".day-wager").last().getByRole("button", { name: "Mark unavailable" }).click();
   await expect(page.locator(".today-heading")).toContainText("Ready to record");
   await page.clock.runFor(600);
-  const undo = page.getByRole("button", { name: "Undo skip" });
+  const undo = page.getByRole("button", { name: "Mark available" });
   await expect(undo).toBeVisible();
   expect((await first.boundingBox()).y).toBeCloseTo(before.y, 0);
   expect((await stored(page)).day.wagers.X).toMatchObject(bound);
@@ -1088,6 +1280,7 @@ test("retiring and restoring the last Wager preserves history and keyboard focus
 });
 
 test("after the last retirement a Flip records the current Day without binding another", async ({ page }) => {
+  await holdClock(page);
   const wager = definition();
   await seed(page, {
     ...emptyState(), wagers: [{ ...wager, retired: true }],
@@ -1106,9 +1299,11 @@ test("after the last retirement a Flip records the current Day without binding a
   await expect(ticket.getByRole("heading", { name: "Day 1 recorded" })).toBeVisible();
   await expect(ticket).not.toContainText("Bound");
   await expect(ticket.locator(".event-reveal-all, .resolution-register")).toHaveCount(0);
-  await expect(ticket.locator(".ledger-tape")).toContainText("X OB");
-  await ticket.getByRole("button", { name: "View Ledger" }).click();
-  await expect(page.locator(".ledger-table tbody button")).toHaveText("OB");
+  await expect(ticket.locator(".ledger-tape")).toContainText("X");
+  await expectMark(ticket.locator(".ledger-tape"), "circle", "B");
+  await page.clock.runFor(1000);
+  await expect(page.locator(".surface--ledger")).toBeVisible();
+  await expectMark(page.locator(".ledger-table tbody button"), "circle", "B");
   const state = await stored(page);
   expect(state.day).toBeNull();
   expect(state.ledger).toHaveLength(1);
@@ -1142,7 +1337,8 @@ test("a read-only browser keeps its Ledger and cannot issue an unsaved Ticket", 
   }, state);
   await page.goto("./");
   await page.getByRole("button", { name: "Ledger", exact: true }).click();
-  await expect(page.locator("tbody .ledger-code")).toHaveText(["CB", "OA"]);
+  await expectMark(page.locator("tbody .ledger-code").first(), "square", "B");
+  await expectMark(page.locator("tbody .ledger-code").last(), "circle", "A");
   await page.getByRole("button", { name: "Coin", exact: true }).click();
   await page.getByRole("button", { name: "Lift coin" }).click();
   await page.getByRole("button", { name: "Flip", exact: true }).click();
@@ -1169,20 +1365,20 @@ test("a draft survives navigation without becoming a Wager and Cancel discards i
   await expect(page.locator(".builder .icon-button")).toBeInViewport({ ratio: 1 });
   await page.getByLabel("Code").fill("R");
   await page.getByLabel("Scope").fill("Scope of the distinction");
-  await page.getByRole("radio", { name: /X through Y/ }).check();
+  await page.getByRole("radio", { name: /X via Y/ }).check();
   await page.getByLabel("X — Action").fill("X");
-  await page.getByLabel(/First route/).fill("Y");
-  await page.getByLabel(/Second route/).fill("Y");
+  await page.getByLabel(/Method A/).fill("Y");
+  await page.getByLabel(/Method B/).fill("Y");
   await button("Save wager").click();
-  await expect(page.getByLabel(/First route/)).toBeFocused();
-  await expectLabelVisible("First route");
-  await expect(page.getByText("Use two different routes.")).toHaveCount(1);
-  for (const route of [/First route/, /Second route/]) {
-    await expect(page.getByLabel(route)).toHaveAccessibleDescription("Use two different routes.");
+  await expect(page.getByLabel(/Method A/)).toBeFocused();
+  await expectLabelVisible("Method A");
+  await expect(page.getByText("Use two different methods.")).toHaveCount(1);
+  for (const method of [/Method A/, /Method B/]) {
+    await expect(page.getByLabel(method)).toHaveAccessibleDescription("Use two different methods.");
   }
-  await page.getByLabel(/Second route/).fill("Z");
+  await page.getByLabel(/Method B/).fill("Z");
   for (const name of ["Ledger", "Coin", "Today", "Wagers"]) await button(name).click();
-  await expect(page.getByLabel(/Second route/)).toHaveValue("Z");
+  await expect(page.getByLabel(/Method B/)).toHaveValue("Z");
   expect((await stored(page)).wagers).toEqual([]);
   await button("Cancel").click();
   await button("New wager").click();
@@ -1218,7 +1414,7 @@ test("choosing the last Side keeps focus and position on Today until explicit na
   await expect(b).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Tab");
   await page.clock.runFor(600);
-  await expect(button("Skip today")).toBeFocused();
+  await expect(button("Mark unavailable")).toBeFocused();
   await button("Rules").click();
   await button("Close").click();
   await expect(b).toHaveAttribute("aria-pressed", "true");
@@ -1248,14 +1444,24 @@ test("Rules keeps the exact bounds and a new simulation does not alter the live 
   await page.goto("./");
   await page.getByRole("button", { name: "Rules" }).click();
   const before = await stored(page);
-  await page.getByText("Simulation", { exact: true }).click();
+  const toggle = page.getByText("Simulation", { exact: true });
+  await expect(page.locator(".simulation")).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator(".simulation")).toBeVisible();
+  const sample = await page.locator(".simulation").innerText();
+  await toggle.click();
+  await toggle.click();
+  await expect(page.locator(".simulation")).toBeVisible();
+  expect(await page.locator(".simulation").innerText()).toBe(sample);
   const marks = () => page.locator(".simulation__expected").evaluateAll((nodes) =>
     nodes.map((el) => Number.parseFloat(el.style.left) / 100));
   const check = async () => {
     const values = await marks();
     expect(values).toHaveLength(5);
     values.forEach((value, i) => expect(value).toBeCloseTo((2 + 3 * i / 4) / 7, 5));
-    await expect(page.locator(".binomial-bars .is-observed")).toHaveCount(2);
+    await expect(page.locator(".binomial-bars .is-observed")).toHaveCount(1);
+    await expect(page.locator(".binomial-bars")).toHaveAccessibleName(/circle/i);
+    await expect(page.locator("main")).not.toContainText(/Second flip|Last side|inversion/i);
   };
   await check();
   await page.getByRole("button", { name: "Run again" }).click();
@@ -1318,13 +1524,39 @@ test("same-frame choices for separate Wagers are saved in order on Today and Coi
   expect(revision).toBe(2);
   await goToCoin(page);
   await expect(page.getByRole("button", { name: "Lift coin" })).toBeVisible();
-  await page.getByRole("button", { name: "Skip", exact: true }).evaluateAll((nodes) => {
+  await page.getByRole("switch", { checked: true }).evaluateAll((nodes) => {
     nodes.forEach((button) => button.click());
   });
   await expect.poll(async () => (await stored(page)).nextNull).toEqual({ E: true, R: true });
+  // Two taps on the same switch in one write cycle must cancel out.
+  await page.getByRole("switch").first().evaluate((button) => { button.click(); button.click(); });
+  await expect.poll(async () => (await stored(page)).revision).toBe(6);
+  expect((await stored(page)).nextNull).toEqual({ E: true, R: true });
 });
 
-test("numeric Codes follow Ledger columns in the record and live order on the Ticket and Today", async ({ page }) => {
+test("a quick reversal keeps the last choice and a void cannot be undone by a queued side tap", async ({ page }) => {
+  const wager = definition();
+  const entry = { mode: "O", side: "A", definition: snapshot(wager) };
+  await seed(page, { ...emptyState(), wagers: [wager], day: { day: 1, wagers: { X: entry } } });
+  await page.goto("./");
+  const choices = page.locator(".side-control");
+  await expect(choices.first()).toHaveAttribute("aria-pressed", "true");
+  await choices.evaluateAll(([a, b]) => { b.click(); a.click(); a.click(); });
+  await expect.poll(async () => (await stored(page)).revision).toBe(2);
+  await expect(choices.first()).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".day-wager").evaluate((card) => {
+    card.querySelector(".text-button").click();
+    card.querySelector(".side-control--b").click();
+  });
+  await page.getByRole("button", { name: "Mark available" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 choice left");
+  await expect.poll(async () => (await stored(page)).revision).toBe(4);
+  await page.reload();
+  await expect(choices).toHaveCount(2);
+  expect((await stored(page)).day.wagers.X).toMatchObject({ side: null, nulled: false });
+});
+
+test("numeric Codes follow Ledger columns in the record and live order on Today", async ({ page }) => {
   const columns = ["Z", "7", "M", "2", "A", ...Array.from({ length: 15 }, (_, i) => String(i + 10))];
   const wagers = columns.map((code) => definition(code));
   const bound = Object.fromEntries(wagers.map((wager) => [
@@ -1339,7 +1571,8 @@ test("numeric Codes follow Ledger columns in the record and live order on the Ti
   await slider.press("End");
   await slider.press("Enter");
   const tape = page.locator(".ledger-tape");
-  await expect(tape.locator("span")).toHaveText(columns.map((code) => code + " OA"));
+  await expect(tape.locator(":scope > span")).toHaveText(columns);
+  await expect(tape.locator('.ledger-mark[data-shape="circle"][data-side="A"]')).toHaveCount(columns.length);
   await page.evaluate(() => document.fonts.ready);
   for (const [width, height] of [[320, 568], [568, 320]]) {
     await page.setViewportSize({ width, height });
@@ -1352,14 +1585,13 @@ test("numeric Codes follow Ledger columns in the record and live order on the Ti
   await page.keyboard.press("Escape");
   await page.clock.resume();
   const codes = [...columns.filter((code) => code !== "M"), "M"];
-  const receipt = page.locator(".register-state .wager-identity strong");
+  const receipt = page.locator(".day-wager .wager-identity strong");
   await expect(receipt).toHaveText(codes);
   const saved = await stored(page);
   await page.reload();
   await expect(receipt).toHaveText(codes);
   expect(await stored(page)).toEqual(saved);
-  await page.getByRole("button", { name: "Go to Today" }).click();
-  await expect(page.locator(".day-wager .wager-identity strong")).toHaveText(codes);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Ledger", exact: true }).click();
   await expect(page.locator(".ledger-table thead button")).toHaveText(columns);
 
@@ -1394,6 +1626,20 @@ test("a bound Day stays current after the last retirement, including on reload",
   await expect(page.getByRole("button", { name: /Side B/ })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("a code used only by the current day still belongs to its wager", async ({ page }) => {
+  const wager = definition("M");
+  await seed(page, { ...emptyState(), day: {
+    day: 1, date: "", wagers: { M: { mode: "O", side: null, definition: snapshot(wager) } },
+  } });
+  await page.goto("./");
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await click("Wagers");
+  await click("New wager");
+  await page.getByLabel("Code", { exact: true }).fill("M");
+  await click("Save wager");
+  await expect(page.getByText("That code is already in use.")).toBeVisible();
+});
+
 test("a legacy Ledger keeps Codes even when the definitions were never saved", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("atdu2-l", JSON.stringify([
@@ -1404,8 +1650,12 @@ test("a legacy Ledger keeps Codes even when the definitions were never saved", a
   await page.goto("./");
   await page.getByRole("button", { name: "Ledger", exact: true }).click();
   await expect(page.locator("thead button")).toHaveText("L");
-  await expect(page.locator("tbody .ledger-code")).toHaveText(["OA", "CB"]);
-  await expect(page.locator(".memory-slot__side")).toHaveText(["A", "B"]);
+  const cells = page.locator("tbody .ledger-code");
+  await expectMark(cells.first(), "circle", "A");
+  await expectMark(cells.last(), "square", "B");
+  await expect(cells.first()).toHaveAccessibleName("Day 2 · L · Side A · Circle");
+  await expect(cells.last()).toHaveAccessibleName("Day 1 · L · Side B · Square");
+  await expect(cells.first()).not.toHaveAttribute("title");
   await expect(page.locator(".wager-geometry")).toHaveCount(0);
   await page.locator("thead button").press("ArrowDown");
   await expect(page.locator("tbody button").first()).toBeFocused();
@@ -1415,4 +1665,39 @@ test("a legacy Ledger keeps Codes even when the definitions were never saved", a
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
   await expect(page.getByText("That code is already in use.")).toBeVisible();
   expect((await stored(page)).wagers).toEqual([]);
+});
+
+test("a release and a landing each give one pulse, including when recording a day", async ({ page }) => {
+  await holdClock(page);
+  const wager = definition();
+  await seed(page, {
+    ...emptyState(), wagers: [wager],
+    day: {
+      day: 1, date: "2026-07-16T00:00:00.000Z",
+      wagers: { X: { mode: "O", side: "B", seed: false, nulled: false, definition: snapshot(wager) } },
+    },
+  });
+  await page.addInitScript(() => {
+    window.pulses = [];
+    Object.defineProperty(navigator, "vibrate", {
+      value() {
+        window.pulses.push(document.querySelector(".flip-event")?.dataset.phase || "coin");
+        return true;
+      },
+    });
+  });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Coin", exact: true }).click();
+  const coin = page.getByRole("slider");
+  await coin.press("End");
+  await page.evaluate(() => { window.pulses.length = 0; });
+  await coin.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const next = dialog.getByRole("button", { name: "Next" });
+  for (const phase of ["record", "day", "load"]) {
+    await expect(dialog).toHaveAttribute("data-phase", phase);
+    await next.click();
+  }
+  await expect(dialog).toHaveAttribute("data-phase", "land");
+  await expect.poll(() => page.evaluate(() => window.pulses)).toEqual(["coin", "land"]);
 });

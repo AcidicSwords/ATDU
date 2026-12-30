@@ -16,11 +16,10 @@ import { readSide, snapshotWager } from "./model.js";
 //   { nulled: true, predeclared: true }
 //
 // Rules implemented:
-//   Flip One  — environmental: Open or Constrained, fair.
-//   Flip Two  — constrained only: heads inverts Last, tails inverts
-//               Last Constrained.
-//   Seeding   — the first constrained step resolves by authored Side, remains
-//               constrained, and initializes both memories without a Reference.
+//   First flip — circle or square. O and C are the original storage keys.
+//   A circle always offers both sides. The first recorded square does too
+//   and establishes K. On later squares a fair second flip picks L
+//   or K, and the result is the opposite side.
 //   Null      — either side unavailable, or the wager not live: no memory
 //               update, no weight. The current day must be fully reconciled
 //               (every live wager: a side or null) before the next flip.
@@ -63,7 +62,7 @@ export function applyEntry(mem, entry) {
 // Memory references derived from the ledger — computed, never stored.
 export function memory(ledger, code) {
   let L = null; // Last: most recent resolved side
-  let K = null; // Last Constrained: most recent constrained-resolved side
+  let K = null; // Most recent side recorded in a square
   for (const day of ledger) {
     if (!day?.entries || typeof day.entries !== "object") throw new TypeError("Invalid Ledger Day");
     const entry = day.entries[code];
@@ -170,8 +169,20 @@ export function prepareDay(codes, ledger, nullCodes = [], toss = coin) {
   return wagers;
 }
 
+// The contour records the first toss, including the first C. A is
+// above B in the readings, so it occupies the upper half of either mark.
+export function markShape(entry) {
+  if (entry.null) return "void";
+  return entry.mode === "O" ? "circle" : "square";
+}
+
+const marks = {
+  circle: { A: "◓", B: "◒" },
+  square: { A: "⬒", B: "⬓" },
+};
+
 export function notation(entry) {
-  return entry?.null === true ? "∅" : `${entry.mode}${entry.side}`;
+  return entry.null ? "∅" : marks[markShape(entry)][entry.side];
 }
 
 export function commitDay(day, ledger) {
@@ -225,7 +236,7 @@ export function commitAndPrepareNight({ wagers, ledger, day, nextNull = {} }, to
 }
 
 // ── Arithmetic ────────────────────────────────────────────────────────────
-// p = P(side A | Open). π = P(side A) overall.
+// p = P(side A | circle). π = P(side A) overall.
 // π = (2 + 3p) / 7, bounded 2/7 ≤ π ≤ 5/7.
 
 export const PI_MIN = 2 / 7;
@@ -271,40 +282,22 @@ export function stats(ledger, code) {
 }
 
 // ── Simulation ────────────────────────────────────────────────────────────
-// The rule is deterministic; the coin is uniform; p parameterizes open
-// resolution. Seeding follows the same first-constrained-resolves-open rule.
+// On circles and on the first square, p is the chance of choosing A.
 
 export function simulate(p, steps, random = rnd) {
-  if (typeof p !== "number" || p < 0 || p > 1) throw new RangeError("Open Side probability must be between 0 and 1");
+  if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError("Choice probability must be between 0 and 1");
   if (!Number.isInteger(steps) || steps < 1) throw new RangeError("Simulation steps must be a positive integer");
-  let L = null;
-  let K = null;
+  const toss = () => coin(random);
+  let mem = { L: null, K: null };
   let a = 0;
-  let n = 0;
   const series = [];
 
   for (let t = 1; t <= steps; t += 1) {
-    let mode;
-    let side;
-    let reference = null;
-    if (coin(random)) {
-      mode = "O";
-      side = random() < p ? "A" : "B";
-    } else {
-      mode = "C";
-      if (K == null) {
-        side = random() < p ? "A" : "B";
-      } else {
-        reference = coin(random) ? "L" : "K";
-        const referenceSide = reference === "L" ? L : K;
-        side = invert(referenceSide);
-      }
-    }
-    L = side;
-    if (mode === "C") K = side;
-    n += 1;
+    const { mode, reference, side: assigned } = flipWager(mem, toss);
+    const side = assigned ?? (random() < p ? "A" : "B");
+    mem = applyEntry(mem, { mode, side });
     if (side === "A") a += 1;
-    series.push({ t, mode, reference, side, pi: a / n });
+    series.push({ t, mode, reference, side, pi: a / t });
   }
 
   return series;
@@ -313,25 +306,35 @@ export function simulate(p, steps, random = rnd) {
 // ── Export ────────────────────────────────────────────────────────────────
 
 export function exportText(wagers, ledger) {
-  const lines = [];
-  lines.push("ATDU ledger");
-  lines.push("O/C = Flip   A/B = Side   ∅ = Skipped   r = Revision");
-  lines.push("");
-  lines.push("Wagers");
-  for (const wager of wagers) {
+  const days = [...ledger].sort((left, right) => right.day - left.day);
+  const lines = ["ATDU ledger",
+    `${marks.circle.A} ${marks.square.A} = A   ${marks.circle.B} ${marks.square.B} = B   ∅ = Void   r = Revision`];
+  const seen = new Set();
+  function describe(wager) {
+    seen.add(`${wager.code}:${wager.revision}`);
     lines.push(
       `  ${wager.code}  ${wager.scope}  r${wager.revision || 1}${wager.retired ? "  (retired)" : ""}`,
+      `      A: ${readSide(wager, "A").text}`,
+      `      B: ${readSide(wager, "B").text}`,
     );
-    lines.push(`      A: ${readSide(wager, "A").text}`);
-    lines.push(`      B: ${readSide(wager, "B").text}`);
   }
-  lines.push("");
-  lines.push("Days (newest first)");
+  if (wagers.length) lines.push("", "Wagers");
+  wagers.forEach(describe);
+  // A code can keep its history through many edits. Include each recorded
+  // revision once, without borrowing the current wording for older entries.
+  for (const day of days) {
+    for (const saved of Object.values(day.definitions ?? {})) {
+      if (seen.has(`${saved.code}:${saved.revision}`)) continue;
+      if (seen.size === wagers.length) lines.push("", "Earlier revisions");
+      describe(saved);
+    }
+  }
+  lines.push("", "Days (newest first)");
   const codes = [...new Set([
     ...wagers.map((wager) => wager.code),
     ...ledger.flatMap((day) => Object.keys(day.entries)),
   ])];
-  for (const day of [...ledger].sort((left, right) => right.day - left.day)) {
+  for (const day of days) {
     const parts = codes
       .filter((code) => day.entries[code])
       .map((code) => {

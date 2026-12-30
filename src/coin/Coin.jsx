@@ -37,11 +37,11 @@ function draw(ctx, angle, roll = 0) {
     ctx.closePath();
     ctx.clip();
     const band = ctx.createLinearGradient(-1, 0, 1, 0);
-    ["#393b3e", "#cccac5", "#494b4e", "#fffdf5", "#585b5e", "#2a2c2f", "#b4b7bc", "#484b4f"]
+    ["#704516", "#f4cd71", "#90611d", "#fff0b9", "#a57220", "#442b0e", "#ebbc62", "#795014"]
       .forEach((color, i) => band.addColorStop(i / 7, color));
     ctx.fillStyle = band;
     ctx.fillRect(-1, -1.05, 2, 2.1);
-    ctx.fillStyle = "#0a0c0e9c";
+    ctx.fillStyle = "#29180399";
     for (let i = 0; i < 62; i++) {
       const a = i * PI / 62;
       const x = Math.cos(a);
@@ -60,22 +60,34 @@ function draw(ctx, angle, roll = 0) {
     // Keep the grip visible while either engraving is still in transit.
     ctx.beginPath();
     ctx.arc(0, 0, .97, 0, 2 * PI);
-    ctx.fillStyle = "#424448";
+    ctx.fillStyle = "#805021";
     ctx.fill();
-    ctx.strokeStyle = "#cfcecb";
+    ctx.strokeStyle = "#f4d48b";
     ctx.lineWidth = .05;
     ctx.stroke();
   }
-  // A fixed light crosses the relief as the normal turns.
-  const flash = Math.sin(angle * 2);
+  // Both dies use the same gold. Overlay keeps the recessed engraving
+  // dark and the brightest reflections nearly white.
   ctx.beginPath();
   ctx.arc(0, 0, 0.995, 0, 2 * PI);
   ctx.clip();
-  const light = ctx.createLinearGradient(-0.4, -1, 0.4, 1);
-  light.addColorStop(0, "#14161a44");
-  light.addColorStop(0.5 + 0.4 * flash, "#fffdf480");
-  light.addColorStop(1, "#14161a77");
-  ctx.globalAlpha = Math.min(1, Math.abs(flash - Math.sin(2 * tilt))) * 0.58;
+  const gold = ctx.createLinearGradient(-.74, -1, .68, 1);
+  gold.addColorStop(0, "#ffe9a9");
+  gold.addColorStop(.35, "#f3b53d");
+  gold.addColorStop(.72, "#d48c27");
+  gold.addColorStop(1, "#fadc83");
+  ctx.globalCompositeOperation = "overlay";
+  ctx.fillStyle = gold;
+  ctx.fillRect(-1, -1, 2, 2);
+
+  // A narrow reflection tracks the tilt of either face.
+  const glint = .5 + .36 * Math.sin(2 * angle);
+  const light = ctx.createLinearGradient(-.82, -.38, .82, .38);
+  light.addColorStop(glint - .14, "#ffdf8200");
+  light.addColorStop(glint, "#fff6cead");
+  light.addColorStop(glint + .14, "#ffdf8200");
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = Math.abs(Math.sin(angle - tilt));
   ctx.fillStyle = light;
   ctx.fillRect(-1, -1, 2, 2);
 }
