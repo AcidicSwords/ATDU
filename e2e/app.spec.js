@@ -58,18 +58,39 @@ test("first use binds and revises one formally valid Wager", async ({ page }) =>
   await page.getByRole("button", { name: "New wager" }).click();
   await page.getByLabel("Code").fill("x");
   await page.getByLabel("Scope").fill("A bounded circumstance");
-  await page.getByRole("radio", { name: /Do X.*Do not do X/ }).check();
-  await page.getByLabel(/Act/).fill("THE SHARED ACT");
-  await expect(page.getByText("Do THE SHARED ACT", { exact: true })).toBeVisible();
-  await expect(page.getByText("Do not do THE SHARED ACT", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /Enactment/ }).check();
+  const action = page.getByLabel("X — Action");
+  const preview = page.locator(".builder__preview .side-copy");
+  await action.fill("Check the lights");
+  await expect(action).toBeFocused();
+  await expect(preview).toHaveText(["Check the lights", "Do not check the lights"]);
+  await expect(preview.locator('[data-term="X"]')).toHaveText(["Check the lights", "check the lights"]);
+  await expect(preview.locator(".operator")).toHaveText("Do not");
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
 
   await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
   await page.getByRole("button", { name: "Edit" }).click();
-  await page.getByLabel(/Act/).fill("A REVISED ACT");
+  await expect(action).toHaveValue("Check the lights");
+  await action.fill("Check the LED panel");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Do A REVISED ACT", { exact: true })).toBeVisible();
+  await expect(page.locator(".wager-list .side-copy")).toHaveText(["Check the LED panel", "Do not check the LED panel"]);
+  expect((await stored(page)).wagers[0].variables).toEqual({ action: "Check the LED panel" });
   await expectNoPageOverflow(page);
+});
+
+test("editing an earlier Enactment preserves its activity wording", async ({ page }) => {
+  const wager = definition("L", "On location", "a lighting test");
+  await seed(page, { ...emptyState(), wagers: [wager] });
+  await page.goto("./");
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await click("Wagers");
+  await click("Edit");
+  await expect(page.getByRole("radio", { checked: true })).toHaveAccessibleName(/Side A Do X.*Side B Do not do X/);
+  await expect(page.locator(".builder__preview .side-copy")).toHaveText(["Do a lighting test", "Do not do a lighting test"]);
+  await page.locator('textarea[name="X"]').fill("a sound check");
+  await click("Save changes");
+  await expect(page.locator(".wager-list .side-copy")).toHaveText(["Do a sound check", "Do not do a sound check"]);
+  expect((await stored(page)).wagers[0].variables).toEqual({ act: "a sound check" });
 });
 
 test("the editor keeps natural phrasing separate for each structure", async ({ page }) => {
@@ -82,12 +103,12 @@ test("the editor keeps natural phrasing separate for each structure", async ({ p
   const inputs = page.locator(".builder__definition textarea");
   const preview = page.locator(".builder__preview .side-copy");
   await expect(inputs).toHaveValue("");
-  await expect(preview).toHaveText(["Do X", "Do not do X"]);
-  await inputs.fill("Do a lighting test");
-  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“do” appears twice on side A/);
-  await expect(inputs).toHaveValue("Do a lighting test");
-  await inputs.fill("a lighting test");
-  await expect(preview).toHaveText(["Do a lighting test", "Do not do a lighting test"]);
+  await expect(preview).toHaveText(["X", "Do not X"]);
+  await inputs.fill("Do not test the lights");
+  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“do not” appears twice on side B/);
+  await expect(inputs).toHaveValue("Do not test the lights");
+  await inputs.fill("Test the lights");
+  await expect(preview).toHaveText(["Test the lights", "Do not test the lights"]);
 
   await page.getByRole("radio", { name: /Precedence/ }).check();
   await expect(inputs.first()).toHaveValue("");
@@ -112,7 +133,7 @@ test("the editor keeps natural phrasing separate for each structure", async ({ p
   await expect(preview).toHaveText(["Send the PDF through the portal", "Send the PDF through the app"]);
 
   await page.getByRole("radio", { name: /Enactment/ }).check();
-  await expect(inputs).toHaveValue("a lighting test");
+  await expect(inputs).toHaveValue("Test the lights");
   await page.getByRole("radio", { name: /Precedence/ }).check();
   await expect(preview).toHaveText(pair);
   await click("Save wager");
@@ -134,11 +155,11 @@ test("the five structures share a tab stop and arrow keys select a pair", async 
   await expect(group.getByRole("radio")).toHaveCount(5);
   await page.getByLabel("Scope", { exact: true }).press("Tab");
   await expect(selected).toBeFocused();
-  await expect(selected).toHaveAccessibleName(/Enactment.*Side A Do X.*Side B Do not do X/);
+  await expect(selected).toHaveAccessibleName(/Enactment.*Side A X.*Side B Do not X/);
   await page.keyboard.press("ArrowDown");
   await expect(selected).toHaveAccessibleName(/Route/);
   await page.keyboard.press("Tab");
-  await expect(page.getByLabel("X — Result")).toBeFocused();
+  await expect(page.getByLabel("X — Action")).toBeFocused();
   await expect(page.locator(".builder__preview .side-copy")).toHaveText(["X through Y", "X through Z"]);
 });
 
@@ -180,22 +201,52 @@ test("With/Without reads the same in the editor, Coin, Today and a saved ledger 
   await page.getByLabel("Scope", { exact: true }).fill("In rehearsal");
   await page.getByRole("radio", { name: /With\/Without/ }).check();
   const preview = page.locator(".builder__preview .side-copy");
-  await expect(preview).toHaveText(["X using Y", "X without using Y"]);
+  await expect(preview).toHaveText(["X with Y", "X without Y"]);
   const action = page.getByLabel("X — Action");
-  const means = page.getByLabel("Y — What to use");
+  const condition = page.locator('textarea[name="Y"]');
   await action.fill("Play the piece");
   await click("Save wager");
-  await expect(means).toBeFocused();
-  await means.fill("using a metronome");
-  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“using” appears twice/);
-  await means.fill("a metronome");
-  const pair = ["Play the piece using a metronome", "Play the piece without using a metronome"];
+  await expect(condition).toBeFocused();
+  await condition.fill("with an audience");
+  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“with” appears twice on side A/);
+  await condition.fill("an audience");
+  const pair = ["Play the piece with an audience", "Play the piece without an audience"];
   await expect(preview).toHaveText(pair);
   await page.getByRole("radio", { name: /Precedence/ }).check();
   await expect(action).toHaveValue("");
   await page.getByRole("radio", { name: /With\/Without/ }).check();
   await expect(preview).toHaveText(pair);
   await click("Save wager");
+  await expect(page.locator(".wager-list .side-copy")).toHaveText(pair);
+  expect((await stored(page)).wagers[0].variables.condition).toBe("an audience");
+  await checkRehearsalPair(page, pair);
+});
+
+test("editing an earlier With/Without preserves its original use of a tool", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  const wager = { ...definition("M", "In rehearsal"), constructor: "USING",
+    variables: { act: "Play the piece", means: "a timer" } };
+  await seed(page, { ...emptyState(), wagers: [wager] });
+  await page.goto("./");
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  await click("Wagers");
+  await click("Edit");
+  await expect(page.getByRole("radio", { checked: true })).toHaveAccessibleName(/Side A X using Y.*Side B X without using Y/);
+  const means = page.locator('textarea[name="Y"]');
+  await expect(means).toHaveValue("a timer");
+  await means.fill("using a metronome");
+  await expect(page.locator(".builder__definition .field__hint")).toHaveText(/“using” appears twice/);
+  await means.fill("a metronome");
+  const pair = ["Play the piece using a metronome", "Play the piece without using a metronome"];
+  await expect(page.locator(".builder__preview .side-copy")).toHaveText(pair);
+  await click("Save changes");
+  await expect(page.locator(".wager-list .side-copy")).toHaveText(pair);
+  expect((await stored(page)).wagers[0].variables.means).toBe("a metronome");
+  await checkRehearsalPair(page, pair);
+});
+
+async function checkRehearsalPair(page, pair) {
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
   await click("Coin");
   await holdClock(page);
   await page.reload();
@@ -227,7 +278,7 @@ test("With/Without reads the same in the editor, Coin, Today and a saved ledger 
   await page.locator("tbody .ledger-code").click();
   await expect(page.locator(".ledger-reading .side-copy")).toHaveText(pair[1]);
   await expectNoPageOverflow(page);
-});
+}
 
 test("Today reopens with the chosen Side and saves revisions until the next Flip", async ({ page }) => {
   const wager = definition();
@@ -392,7 +443,7 @@ test("a long term stays fully visible while editing, reflowing and binding", asy
   await page.getByLabel("Scope", { exact: true }).fill(scope);
   const act = page.getByLabel(/X — Act/);
   await act.fill("ﬃ".repeat(24) + "X");
-  await expect(page.locator(".wager-ticket .side-copy")).toHaveText(["Do X", "Do not do X"]);
+  await expect(page.locator(".wager-ticket .side-copy")).toHaveText(["X", "Do not X"]);
   await act.press("Enter");
   await expect(page.getByText("73 characters. The limit is 72.")).toBeVisible();
   await expect(act).toBeFocused();
@@ -407,7 +458,7 @@ test("a long term stays fully visible while editing, reflowing and binding", asy
     await expectNoPageOverflow(page);
   }
   await act.press("Enter");
-  await expect(page.locator(".wager-ticket .side-copy")).toHaveText([`Do ${term}`, `Do not do ${term}`]);
+  await expect(page.locator(".wager-ticket .side-copy")).toHaveText([term, `Do not ${term}`]);
   await expect(page.locator(".wager-ticket")).toContainText(scope);
 });
 
@@ -417,7 +468,7 @@ test("an authored operator remains part of its term while the structural operato
   await page.getByLabel("Code", { exact: true }).fill("T");
   await page.getByLabel("Scope", { exact: true }).fill("A shared field");
   await page.getByRole("radio", { name: /X through Y/ }).check();
-  await page.getByLabel(/Result/).fill("A THROUGH B");
+  await page.getByLabel("X — Action").fill("A THROUGH B");
   await page.getByLabel(/First route/).fill("C");
   await page.getByLabel(/Second route/).fill("D THROUGH E");
   const readings = page.locator(".side-copy");
@@ -437,11 +488,11 @@ test("Rules preserves a draft and each Structure derives its two readings", asyn
   await page.getByLabel("Code", { exact: true }).fill("R");
   await page.getByLabel("Scope", { exact: true }).fill("A shared field");
   await page.getByRole("radio", { name: /X through Y/ }).check();
-  await page.getByLabel(/Result/).fill("Q");
+  await page.getByLabel("X — Action").fill("Q");
   await expect(page.locator(".builder__preview .side-copy")).toHaveText(["Q through Y", "Q through Z"]);
   await button("Rules").click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByLabel(/Result/)).toHaveValue("Q");
+  await expect(page.getByLabel("X — Action")).toHaveValue("Q");
   await page.getByLabel(/First route/).fill("U");
   await page.getByLabel(/Second route/).fill("U");
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
@@ -457,11 +508,11 @@ test("Rules preserves a draft and each Structure derives its two readings", asyn
   await page.getByLabel(/X — Action/).fill("Q");
   await page.getByLabel(/Time or event/).fill("U");
   await expect(readings).toHaveText(["Q before U", "Q after U"]);
-  await page.getByRole("radio", { name: /Do X.*Do not do X/ }).check();
-  await expect(page.getByLabel(/X — Activity/)).toHaveValue("");
-  await expect(readings).toHaveText(["Do X", "Do not do X"]);
-  await page.getByLabel(/X — Activity/).fill("a sound check");
-  await expect(readings).toHaveText(["Do a sound check", "Do not do a sound check"]);
+  await page.getByRole("radio", { name: /Enactment/ }).check();
+  await expect(page.getByLabel("X — Action")).toHaveValue("");
+  await expect(readings).toHaveText(["X", "Do not X"]);
+  await page.getByLabel("X — Action").fill("Check the sound");
+  await expect(readings).toHaveText(["Check the sound", "Do not check the sound"]);
   await page.getByRole("radio", { name: /X through Y/ }).check();
   await expect(readings).toHaveText(["Q through U", "Q through V"]);
   await page.getByRole("button", { name: "Save wager", exact: true }).click();
@@ -932,6 +983,7 @@ test("returning from a blocked Flip finds the unresolved Wager without choosing 
   await page.goto("./");
   const before = await stored(page);
   await page.getByRole("button", { name: "Coin", exact: true }).click();
+  await expect(page.getByText("1 wager left on Day 1.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to Today" }).press("Enter");
   const last = page.locator(".day-wager").last();
   await expect(last).toBeFocused();
@@ -1118,7 +1170,7 @@ test("a draft survives navigation without becoming a Wager and Cancel discards i
   await page.getByLabel("Code").fill("R");
   await page.getByLabel("Scope").fill("Scope of the distinction");
   await page.getByRole("radio", { name: /X through Y/ }).check();
-  await page.getByLabel(/Result/).fill("X");
+  await page.getByLabel("X — Action").fill("X");
   await page.getByLabel(/First route/).fill("Y");
   await page.getByLabel(/Second route/).fill("Y");
   await button("Save wager").click();

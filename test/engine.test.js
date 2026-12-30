@@ -99,16 +99,18 @@ test("pre-Coin Null bypasses both processes and never changes memory", () => {
 
 test("all five structures derive two readings from one set of terms", () => {
   assert.equal(WAGER_STRUCTURES.length, 5);
-  assert.deepEqual(deriveSides({ constructor: "NOT", variables: { act: "x" } }), { a: "DO x", b: "DO NOT DO x" });
+  assert.deepEqual(deriveSides({ constructor: "NOT", variables: { action: "x" } }), { a: "x", b: "DO NOT x" });
   assert.deepEqual(deriveSides({ constructor: "BIFURCATION", variables: { consequence: "x", routeA: "y", routeB: "z" } }), { a: "x THROUGH y", b: "x THROUGH z" });
   assert.deepEqual(deriveSides({ constructor: "ASYMPTOTE", variables: { measure: "x", reference: "y" } }), { a: "x AT MOST y", b: "x AT LEAST y" });
   assert.deepEqual(deriveSides({ constructor: "PRECEDENCE", variables: { act: "x", anchor: "y" } }), { a: "x BEFORE y", b: "x AFTER y" });
-  assert.deepEqual(deriveSides({ constructor: "USING", variables: { act: "x", means: "y" } }), { a: "x USING y", b: "x WITHOUT USING y" });
+  assert.deepEqual(deriveSides({ constructor: "USING", variables: { act: "x", condition: "y" } }), { a: "x WITH y", b: "x WITHOUT y" });
 });
 
-test("With/Without keeps the action, the means and the original wording in history", () => {
+test("earlier activity and instrument wagers retain the original wording in history", () => {
+  assert.deepEqual(deriveSides({ constructor: "NOT", variables: { act: "x" } }), { a: "DO x", b: "DO NOT DO x" });
+  assert.deepEqual(deriveSides({ constructor: "USING", variables: { act: "x", means: "y" } }), { a: "x USING y", b: "x WITHOUT USING y" });
   const draft = { code: "M", scope: "In rehearsal", constructor: "USING" };
-  assert.deepEqual(Object.keys(validateWagerDraft(draft).errors), ["act", "means"]);
+  assert.deepEqual(Object.keys(validateWagerDraft({ ...draft, means: "" }).errors), ["act", "means"]);
   const { wager } = validateWagerDraft({ ...draft, act: "Play   the piece", means: "a metronome", anchor: "discard" });
   assert.deepEqual(wager.variables, { act: "Play the piece", means: "a metronome" });
   const before = { ...createEmptyAppState(), wagers: [wager] };
@@ -264,10 +266,8 @@ test("simulation and convergence bounds remain unchanged", () => {
 });
 
 test("the formulas in the editor and Rules use the same words as the preview", () => {
-  const variables = {
-    act: "X", consequence: "X", routeA: "Y", routeB: "Z", measure: "X", reference: "Y", anchor: "Y", means: "Y",
-  };
-  for (const { key, readings } of WAGER_STRUCTURES) {
+  for (const { key, readings, terms } of WAGER_STRUCTURES) {
+    const variables = Object.fromEntries(terms.map(({ name, symbol }) => [name, symbol]));
     const wager = { constructor: key, variables };
     assert.deepEqual(readings, ["A", "B"].map((side) => readSide(wager, side).text));
   }
@@ -275,11 +275,17 @@ test("the formulas in the editor and Rules use the same words as the preview", (
 
 test("readings keep the original words and use sentence case for the operator", () => {
   const cases = [
+    ["NOT", { action: "Print the PDF" }, "Print the PDF", "Do not print the PDF"],
+    ["NOT", { action: "DJ the event" }, "DJ the event", "Do not DJ the event"],
+    ["NOT", { action: "Do the dishes" }, "Do the dishes", "Do not do the dishes"],
     ["NOT", { act: "a CPR drill" }, "Do a CPR drill", "Do not do a CPR drill"],
     ["BIFURCATION", { consequence: "Send the PDF", routeA: "Alex", routeB: "the office" }, "Send the PDF through Alex", "Send the PDF through the office"],
     ["ASYMPTOTE", { measure: "Wait", reference: "an hour" }, "Wait at most an hour", "Wait at least an hour"],
+    ["ASYMPTOTE", { measure: "Take", reference: "three photos" }, "Take at most three photos", "Take at least three photos"],
     ["PRECEDENCE", { act: "Set up", anchor: "10 AM" }, "Set up before 10 AM", "Set up after 10 AM"],
     ["USING", { act: "Open the PDF", means: "Preview" }, "Open the PDF using Preview", "Open the PDF without using Preview"],
+    ["USING", { act: "Read", condition: "background music" }, "Read with background music", "Read without background music"],
+    ["USING", { act: "Rehearse", condition: "a partner" }, "Rehearse with a partner", "Rehearse without a partner"],
   ];
   for (const [constructor, variables, a, b] of cases) {
     const wager = { constructor, variables };
