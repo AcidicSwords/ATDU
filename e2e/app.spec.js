@@ -140,6 +140,35 @@ test("the five structures share a tab stop and arrow keys select a pair", async 
   await expect(page.locator(".builder__preview .side-copy")).toHaveText(["X through Y", "X through Z"]);
 });
 
+test("Enter advances through a wager without submitting unfinished fields", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("./");
+  await page.getByRole("button", { name: "New wager" }).click();
+  const code = page.getByLabel("Code", { exact: true });
+  const scope = page.getByLabel("Scope", { exact: true });
+  await code.fill("R");
+  await code.press("Enter");
+  await expect(scope).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await scope.fill("On the way to work");
+  await scope.press("Enter");
+  await expect(page.getByRole("radio", { checked: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  for (const [name, text] of [["X", "Reach the station"], ["Y", "the park"], ["Z", "the square"]]) {
+    const field = page.locator(`textarea[name="${name}"]`);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("enterkeyhint", name === "Z" ? "done" : "next");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await field.fill(text);
+    await field.press("Enter");
+  }
+  await expect(page.locator(".wager-ticket .side-copy")).toHaveText([
+    "Reach the station through the park", "Reach the station through the square",
+  ]);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+});
+
 test("With/Without reads the same in the editor, Coin, Today and a saved ledger entry", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await page.goto("./");
@@ -575,6 +604,26 @@ test("an interruption lowers a live grip before release and Rules cannot leave i
   await expect(coin).toHaveAttribute("aria-valuenow", "0");
   expect((await stored(page)).day).toBeNull();
   expect(await page.evaluate(() => window.draws)).toBe(0);
+});
+
+test("a first flip with one wager keeps the gesture and its instruction in view", async ({ page }) => {
+  const wager = { ...definition("TV", "During recording"), constructor: "USING",
+    variables: { act: "Record the take", means: "a microphone" } };
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await seed(page, { ...emptyState(), wagers: [wager] });
+  await page.goto("./");
+  const prompt = page.getByText("Drag up to flip", { exact: true });
+  await expect(prompt).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[360, 640], [375, 667], [390, 664], [568, 320], [755, 354], [960, 540]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const nav = await page.getByRole("navigation").boundingBox();
+    const label = await prompt.boundingBox();
+    expect(label.y + label.height, `${width} × ${height}`).toBeLessThanOrEqual(nav.y > height / 2 ? nav.y : height);
+    await expect(page.getByRole("slider")).toBeInViewport({ ratio: 1 });
+    await expectNoPageOverflow(page);
+  }
 });
 
 test("a lifted Coin keeps Cancel and Flip above the phone navigation", async ({ page }) => {

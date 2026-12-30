@@ -170,27 +170,19 @@ function Field({ label, hint, error, errorId, value, limit, onChange, ...input }
   const id = useId();
   const code = limit === TEXT_LIMITS.code;
   const attributes = {
-    id, value, required: true, maxLength: limit,
+    id, value, required: true, maxLength: limit, enterKeyHint: "next",
     onChange: (event) => onChange(event.target.value.replace(/[\r\n\t]/g, " ").slice(0, limit)),
     "aria-invalid": Boolean(error),
     "aria-describedby": errorId || (hint || error ? `${id}-hint` : undefined),
     ...input,
   };
 
-  // The term is a single phrase. Wrap it for editing without inserting
-  // formatting into the authored reading. Enter still submits the form.
-  function submitOnEnter(event) {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    event.currentTarget.form.requestSubmit();
-  }
-
   return (
     <div className={`field${error ? " is-invalid" : ""}`}>
       <label className="field__label" htmlFor={id}>{label}</label>
       {code ? <input {...attributes} /> : (
         <div className="field__writer">
-          <textarea rows={1} {...attributes} onKeyDown={submitOnEnter} />
+          <textarea rows={1} {...attributes} />
           <span aria-hidden="true">{value || input.placeholder}&#8203;</span>
         </div>
       )}
@@ -258,6 +250,21 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
     setFields((current) => ({ ...current, [type]: { ...current[type], [key]: value } }));
   }
 
+  // Each term is one phrase, even when it wraps. The selected structure
+  // takes one stop in the same order as Tab.
+  function advance(event) {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    const form = event.currentTarget;
+    const fields = [...form.querySelectorAll('input[name="code"]:enabled, input:checked, textarea')];
+    const index = fields.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    const next = fields[index + 1];
+    if (next) next.focus();
+    else form.requestSubmit();
+  }
+
   function submit(event) {
     event.preventDefault();
     if (!valid) {
@@ -281,7 +288,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
   }
 
   return (
-    <form className="builder" onSubmit={submit} noValidate>
+    <form className="builder" onSubmit={submit} onKeyDown={advance} noValidate>
       <div className="panel-heading">
         <h1 tabIndex={-1}>{initial ? "Edit wager" : "New wager"}</h1>
         {onCancel ? (
@@ -316,6 +323,7 @@ function WagerBuilder({ initial, stale, existingCodes, onPlace, onCancel }) {
           <Field
             key={key}
             name={symbol}
+            enterKeyHint={key === terms.at(-1).name ? "done" : "next"}
             label={`${symbol} — ${label}`} hint={hints[symbol]} value={draft[key] ?? ""} limit={TEXT_LIMITS.term}
             error={shownError(key)} placeholder={`e.g. ${example}`}
             autoCapitalize={symbol === "X" && draft.constructor !== "NOT" ? "sentences" : "none"}
@@ -924,11 +932,13 @@ function TodaySurface({ wagers, day, saveDay, goCoin, goWager }) {
 function NextDayPreflight({ wagers, nextNull, day, dayNumber, onChange }) {
   const nullCount = wagers.filter((wager) => nextNull[wager.code]).length;
   return (
-    <section className="next-day-preflight" aria-labelledby="next-day-title">
-      <header className="next-day-preflight__head">
-        <h2 id="next-day-title">Wagers</h2>
-        <small>{wagers.length - nullCount} included · {nullCount} skipped</small>
-      </header>
+    <section className="next-day-preflight" aria-label="Wagers">
+      {wagers.length > 1 && (
+        <header className="next-day-preflight__head">
+          <h2>Wagers</h2>
+          <small>{wagers.length - nullCount} included · {nullCount} skipped</small>
+        </header>
+      )}
       <p className="next-day-preflight__intro">
         Include a wager only if it applies and both sides are available.
       </p>
@@ -1223,11 +1233,10 @@ function CoinSurface({ wagers, ledger, day, nextNull, snapshotId, saveNextNull, 
         </div>
 
         <div className="flip-control">
-          {(canFlip || remaining > 0) && (
+          {day && (canFlip || remaining > 0) && (
             <p>{!canFlip ? blocked
               : closingOnly ? `Save Day ${day.day} to the ledger.`
-              : day ? `Record Day ${day.day} and start Day ${upcomingDayNumber}.`
-              : `Start Day ${upcomingDayNumber}`}</p>
+              : `Record Day ${day.day} and start Day ${upcomingDayNumber}.`}</p>
           )}
           <TossToFlip
             key={snapshotId}

@@ -60,7 +60,7 @@ The assigned side is the opposite of the selected side. The second flip takes pl
 
 ### Controls
 
-- In the wager editor, use the arrow keys to switch structures. Press Tab to move from the selected structure to its first field.
+- In the wager editor, press Enter to move to the next field. Use the arrow keys to switch structures. Enter in the last field saves the wager.
 - With the coin focused, use the arrow keys to adjust its height, End to raise it fully and Escape to lower it. Enter or Space raises the coin. Press again to confirm. Opening Rules or leaving the page cancels an unfinished gesture.
 - During a flip, tap the display to advance or press Escape to show all results. Reduced motion keeps the coin still.
 - In the ledger, the arrow keys move between entries. From a column heading, press Down for its newest entry. Enter opens an entry and Escape closes it.

@@ -739,7 +739,11 @@ small { font-size: .8125rem; }
   align-items: start;
   gap: 0 clamp(32px, 5vw, 72px);
 }
-.coin-cabinet .surface-heading { grid-column: 1 / -1; margin-bottom: 12px; }
+.coin-cabinet .surface-heading { margin-bottom: 12px; }
+@media (width > 860px), (min-width: 560px) and (max-height: 500px) {
+  .coin-cabinet { grid-template-rows: auto 1fr; }
+  .flip-control { grid-column: 2; grid-row: 1 / span 2; }
+}
 .sound-toggle { min-width: 117px; padding: 9px 13px; font-size: .86rem; }
 .sound-toggle[aria-pressed="false"] { color: var(--muted); }
 .coin-status { display: flex; flex-wrap: wrap; align-items: center; min-height: 40px; color: var(--muted); }
@@ -750,6 +754,7 @@ small { font-size: .8125rem; }
   padding-top: 25px;
 }
 .coin-blocker p { margin-bottom: 24px; }
+.next-day-preflight { container-type: inline-size; }
 .next-day-choice__identity small > span { color: var(--accent); }
 .next-day-preflight__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .next-day-preflight h2 { font-size: 1.42rem; letter-spacing: -.035em; }
@@ -760,6 +765,7 @@ small { font-size: .8125rem; }
   font-size: .92rem;
   text-wrap: pretty;
 }
+.next-day-preflight__intro:first-child { margin-top: 0; }
 .next-day-choice {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -796,8 +802,8 @@ small { font-size: .8125rem; }
 .next-day-choice__identity > span { font-size: 1.01rem; }
 .next-day-choice__identity > small { grid-column: 2; }
 .next-day-choice__control {
-  display: flex;
-  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   position: relative;
   border: 1px solid var(--trim);
   box-shadow: inset 0 2px 3px #0003, 0 1px 0 #fff1;
@@ -848,9 +854,8 @@ small { font-size: .8125rem; }
   .sound-toggle { min-width: 100px; gap: 6px; padding-inline: 9px; font-size: .8125rem; }
   .coin-cabinet h1 { font-size: clamp(1.5rem, 7.5vw, 2rem); }
 }
-@media (max-width: 362px) {
+@container (width < 17rem) {
   .next-day-choice { grid-template-columns: minmax(0, 1fr); }
-  .next-day-choice__control button { flex: 1; }
 }
 
 /* One visible flip per included wager. */
@@ -1530,7 +1535,7 @@ p.simulation__legend { display: flex; margin: 0; align-items: center; gap: 10px;
   .builder__definition { row-gap: 12px; }
 }
 
-@media (max-width: 700px), (max-width: 860px) and (height > 500px) {
+@media (width < 560px), (max-width: 860px) and (height > 500px) {
   :root { --bar: 62px; --dock: calc(66px + env(safe-area-inset-bottom)); }
   .app-bar { display: flex; justify-content: space-between; }
   .brand strong { font-size: 1.31rem; }
@@ -1618,6 +1623,15 @@ p.simulation__legend { display: flex; margin: 0; align-items: center; gap: 10px;
   .surface-heading h1 { font-size: 1.83rem; }
   .button { font-size: .9rem; }
 }
+@media (max-width: 700px) and (max-height: 740px) {
+  .surface--coin:has(.coin-cabinet) { padding-block: 10px; }
+  .coin-cabinet .eyebrow { display: none; }
+  .coin-cabinet h1 { margin: 0; }
+  .coin-setup { margin-bottom: 10px; }
+  .coin-blocker, .next-day-preflight { padding-top: 9px; }
+  .next-day-choice { padding-block: 7px; }
+  .next-day-choice__control button { min-width: 56px; }
+}
 /* In landscape, keep one row of navigation and reserve the height for
    the active Wager, the scrollable trace or the controls that commit. */
 @media (max-height: 500px) {
@@ -1654,26 +1668,30 @@ p.simulation__legend { display: flex; margin: 0; align-items: center; gap: 10px;
   .empty-state p { margin-top: 6px; font-size: .94rem; }
   .empty-state .button { margin-top: 14px; min-height: 44px; }
 }
-@media (max-height: 500px) and (min-width: 500px) and (max-width: 700px) {
+@media (max-height: 500px) and (500px <= width < 560px) {
   :root { --dock: calc(48px + env(safe-area-inset-bottom)); }
   .primary-nav button { flex-direction: row; gap: 8px; }
 }
-@media (max-height: 500px) and (width > 700px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .app-bar { grid-template-columns: auto 1fr auto; gap: 12px; }
   .brand { min-height: 44px; }
   .primary-nav { grid-area: auto; min-height: auto; width: min(100%, 28rem); }
   .primary-nav button { padding: 0; }
   .surface--coin { max-width: none; }
-  .coin-cabinet, .ledger-layout { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px 22px; }
-  .coin-blocker, .next-day-preflight { margin-top: 8px; padding-top: 12px; }
-  .next-day-choice { padding-block: 10px; }
-  .ledger-legend { font-size: .76rem; gap: 8px 12px; }
-  .memory-panel { padding: 14px; }
+  .coin-cabinet { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); column-gap: 16px; }
+  .coin-cabinet h1 { font-size: clamp(1.44rem, 4vw, 1.9rem); }
   @container header (max-width: 40rem) {
     .primary-nav .icon { display: none; }
     .primary-nav button, .rules-button { font-size: min(.95rem, 2.35vw); }
     .brand strong { font-size: min(1.3rem, 3vw); }
   }
+}
+@media (max-height: 500px) and (width > 700px) {
+  .ledger-layout { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px 22px; }
+  .coin-blocker, .next-day-preflight { margin-top: 8px; padding-top: 12px; }
+  .next-day-choice { padding-block: 10px; }
+  .ledger-legend { font-size: .76rem; gap: 8px 12px; }
+  .memory-panel { padding: 14px; }
 }
 
 /* Preserve the distinction between a reading and a selection when the
