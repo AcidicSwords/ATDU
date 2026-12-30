@@ -44,7 +44,7 @@ test("inversion is binary, symmetric, and closed", () => {
 });
 
 test("Ledger entries retain only channel and Side", () => {
-  for (const [mode, side, expected] of [["O", "A", "OA"], ["O", "B", "OB"], ["C", "A", "CA"], ["C", "B", "CB"]]) {
+  for (const [mode, side, expected] of [["O", "A", "HA"], ["O", "B", "HB"], ["C", "A", "TA"], ["C", "B", "TB"]]) {
     const entry = entryFromWager({ mode, side, nulled: false });
     assert.deepEqual(entry, { mode, side });
     assert.equal(notation(entry), expected);
@@ -362,8 +362,8 @@ test("export derives readings and lists newest days first", () => {
   const text = exportText([makeWager("W1")], [...ledger, { day: 3, date: "", entries: { W1: { mode: "O", side: "A" }, HX: { null: true } } }]);
   assert.match(text, /A: Do act W1/);
   assert.match(text, /B: Do not do act W1/);
-  assert.match(text, /W1 OA/);
-  assert.match(text, /O\/C = Flip +A\/B = Side +∅ = Skipped/);
+  assert.match(text, /W1 HA/);
+  assert.match(text, /H = Heads +T = Tails +A\/B = Side +∅ = Void/);
   assert.ok(text.indexOf("003") < text.indexOf("002"));
   assert.match(text, /HX ∅/);
   assert.equal(nextDayNumber(ledger, { day: 8 }), 9);
@@ -380,6 +380,6 @@ test("a ledger export includes each recorded revision once and leaves unknown wo
   const text = exportText([current], [record(1), record(2, first), record(3, first), record(4, current)]);
   assert.equal(text.match(/B: I will not draw the route/g).length, 1);
   assert.equal(text.match(/B: Do not check the map/g).length, 1);
-  assert.match(text, /004 +M OB r2\n +003 +M OB r1\n +002 +M OB r1\n +001 +M OB\n/);
+  assert.match(text, /004 +M HB r2\n +003 +M HB r1\n +002 +M HB r1\n +001 +M HB\n/);
   assert.doesNotMatch(exportText([current], [record(4, current)]), /Earlier revisions/);
 });

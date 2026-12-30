@@ -43,7 +43,7 @@ async function download(page) {
   return readFile(await (await file).path(), "utf8");
 }
 
-test("a file restores the recorded wording, current day, retired wagers and upcoming skips", async ({ page }) => {
+test("a file restores the recorded wording, current day, retired wagers and next-day availability", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const original = savedDay();
   await load(page, original);
@@ -105,11 +105,15 @@ test("cancelled, invalid and unwritable backups leave the current copy and draft
 test("restoring pending results in a fresh browser opens the saved sides without drawing", async ({ page, browser }) => {
   const source = await browser.newPage();
   const incoming = savedDay(true);
-  await load(source, incoming);
-  await source.evaluate(() => {
+  // Recovery now acknowledges the day on startup. Fail the write before
+  // the app loads so the backup must retain the pending results.
+  await source.addInitScript((value) => {
+    localStorage.setItem("atdu3-state", JSON.stringify(value));
     Storage.prototype.setItem = () => { throw new DOMException("Quota", "QuotaExceededError"); };
-  });
-  await button(source, "Go to Today").click();
+  }, incoming);
+  await source.goto("./");
+  await expect(button(source, "Retry")).toBeVisible();
+  expect(await stored(source)).toEqual(incoming);
   const file = await download(source);
   expect(parseBackup(file)).toEqual(incoming);
   await source.close();
@@ -126,11 +130,10 @@ test("restoring pending results in a fresh browser opens the saved sides without
   await button(page, "Rules").click();
   await selectFile(page, file);
   await button(page, "Restore").click();
-  await expect(button(page, "Go to Today")).toBeVisible();
-  expect(await stored(page)).toEqual({ ...incoming, revision: 1, restoreRevision: 1 });
-  await button(page, "Go to Today").click();
   await expect(page.locator(".today-heading")).toContainText("Day 2");
-  expect((await stored(page)).pendingReveal).toBeNull();
+  await expect(page.locator(".day-wager").first()).toContainText("Play the piece without using a metronome");
+  await expect(page.locator(".day-wager").last()).toContainText("Void");
+  expect(await stored(page)).toEqual({ ...incoming, pendingReveal: null, revision: 2, restoreRevision: 1 });
   expect(await page.evaluate(() => window.draws)).toBe(0);
 });
 
@@ -154,8 +157,8 @@ test("a newer change cancels restore and a confirmed replacement clears drafts i
   });
   await selectFile(other, makeBackup(original));
   await expect(button(other, "Delete all data")).toBeDisabled();
-  await button(page, "Skip today").click();
-  await expect(button(page, "Undo skip")).toBeVisible();
+  await button(page, "Mark unavailable").click();
+  await expect(button(page, "Mark available")).toBeVisible();
   await other.evaluate(() => window.dispatchEvent(new Event("focus")));
   await other.evaluate(() => window.finishRead());
   await expect(button(other, "Restore backup")).toBeEnabled();
@@ -163,19 +166,19 @@ test("a newer change cancels restore and a confirmed replacement clears drafts i
 
   await selectFile(other, makeBackup(original));
   await expect(other.getByRole("dialog")).toBeVisible();
-  await button(page, "Undo skip").click();
-  await expect(button(page, "Skip today")).toBeVisible();
+  await button(page, "Mark available").click();
+  await expect(button(page, "Mark unavailable")).toBeVisible();
   await other.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(other.getByRole("dialog")).toBeHidden();
   expect((await stored(other)).day.wagers.P.nulled).toBe(false);
-  await button(page, "Skip today").click();
-  await expect(button(page, "Undo skip")).toBeVisible();
+  await button(page, "Mark unavailable").click();
+  await expect(button(page, "Mark available")).toBeVisible();
   await button(page, "Rules").click();
   await selectFile(page, makeBackup(original));
   await button(page, "Restore").click();
-  await expect(button(page, "Skip today")).toBeVisible();
+  await expect(button(page, "Mark unavailable")).toBeVisible();
   await other.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(button(other, "Skip today")).toBeVisible();
+  await expect(button(other, "Mark unavailable")).toBeVisible();
   await button(other, "Wagers").click();
   await expect(button(other, "Edit").first()).toBeVisible();
   await expect(other.getByLabel("Scope", { exact: true })).toHaveCount(0);

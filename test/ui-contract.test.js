@@ -67,8 +67,8 @@ test("the day is saved before results appear", async () => {
 
 test("refresh opens saved results without another draw", async () => {
   const source = await readFile(appUrl, "utf8");
-  assert.match(source, /savedTicket\(first.state, "settle"\)/);
-  assert.match(source, /savedTicket\(next.state, [^)]*"held"\)/);
+  assert.match(source, /savedReveal\(first.state, "resume"\)/);
+  assert.match(source, /savedReveal\(next.state, [^)]*"held"\)/);
   assert.match(source, /acknowledgeReveal\(\)/);
 });
 
@@ -85,7 +85,8 @@ test("the flip, saved results and Today use the same wager and available sides",
   const source = await readFile(appUrl, "utf8");
   const live = source.slice(source.indexOf("function canChoose"), source.indexOf("function orderedCodes"));
   assert.match(live, /entry\.mode === "O" \|\| entry\.seed/);
-  assert.match(live, /<DayWager key=\{entry.code\} entry=\{entry\} ticket/);
+  assert.doesNotMatch(live, /Go to Today|resolution-register/);
+  assert.match(live, /if \(index \+ 1 >= results.length\) return onFinished\(\)/);
   assert.match(live, /<FixedSide wager=\{wager\} side=\{current.side\}/);
   assert.match(live, /<FixedSide wager=\{wager\} side=\{side\}/);
   assert.doesNotMatch(live, /referenceSide|\.reference\b|MemorySlot|inversion|decides?|>Constrained/i);
@@ -95,7 +96,7 @@ test("a toss shows both sides until it lands", async () => {
   const source = await readFile(appUrl, "utf8");
   const reveal = source.slice(source.indexOf("function FlipEvent"), source.indexOf("function LedgerTape"));
   assert.match(reveal, /landed && !canChoose\(current\)\s*\? <FixedSide/);
-  assert.match(reveal, /landed && <strong className="flip-either">Either side/);
+  assert.match(reveal, /landed && <strong className="flip-face">\{coinFace\(current.mode\)\}/);
   assert.match(reveal, /<WagerGeometry wager=\{wager\}/);
   assert.match(reveal, /landed \|\| \(turning && !reducedMotion\) \? Number\(current.mode === "C"\) : startFace/);
 });
@@ -129,14 +130,14 @@ test("the Coin gesture remains physical, keyboard operable, guarded, and skippab
   assert.match(source, /prefers-reduced-motion: reduce/);
 });
 
-test("skipping before and after a flip preserves the two distinct behaviors", async () => {
+test("unavailability before and after a flip preserves the two distinct behaviors", async () => {
   const source = await readFile(appUrl, "utf8");
   const engine = await readFile(engineUrl, "utf8");
   assert.match(engine, /const liveCodes = codes\.filter/);
   assert.match(engine, /mode: null,[\s\S]*predeclared: true/);
-  assert.match(source, /Skip today/);
-  assert.match(source, /!ticket && !predeclared &&/);
-  assert.match(source, /Undo skip/);
+  assert.match(source, /Mark unavailable/);
+  assert.match(source, /!predeclared &&/);
+  assert.match(source, /Mark available/);
   assert.doesNotMatch(source, /failed|refused|disobeyed/i);
 });
 
@@ -177,14 +178,14 @@ test("Ledger stays newest-first and preserves compact codes", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /\[\.\.\.ledger\]\.sort\(\(left, right\) => right\.day - left\.day\)/);
   assert.match(source, /notation\(entry\)/);
-  assert.match(source, /Last C entry/);
+  assert.match(source, /Last side on tails/);
 });
 
 test("Rules retain both fair distributions, the chain, and convergence", async () => {
   const source = await readFile(appUrl, "utf8");
   const rules = source.slice(source.indexOf("function RuleSurface"), source.indexOf("const NAVIGATION"));
-  assert.match(rules, /<summary>How sides are assigned<\/summary>/);
-  assert.match(rules, /O and C are equally likely/);
+  assert.match(rules, /<summary>How the flip works<\/summary>/);
+  assert.match(rules, /Heads and tails are equally likely/);
   assert.match(rules, /second fair flip/);
   assert.equal(rules.match(/<FairDistribution/g).length, 2);
   assert.match(rules, /<summary>Simulation<\/summary>/);

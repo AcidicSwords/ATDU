@@ -16,11 +16,10 @@ import { readSide, snapshotWager } from "./model.js";
 //   { nulled: true, predeclared: true }
 //
 // Rules implemented:
-//   Flip One  — environmental: Open or Constrained, fair.
-//   Flip Two  — constrained only: heads inverts Last, tails inverts
-//               Last Constrained.
-//   Seeding   — the first constrained step resolves by authored Side, remains
-//               constrained, and initializes both memories without a Reference.
+//   First flip — heads or tails. O and C are the original storage keys.
+//   Heads always offers both sides. The first recorded tails does too
+//   and establishes K. On subsequent tails a fair second flip picks L
+//   or K, and the result is the opposite side.
 //   Null      — either side unavailable, or the wager not live: no memory
 //               update, no weight. The current day must be fully reconciled
 //               (every live wager: a side or null) before the next flip.
@@ -63,7 +62,7 @@ export function applyEntry(mem, entry) {
 // Memory references derived from the ledger — computed, never stored.
 export function memory(ledger, code) {
   let L = null; // Last: most recent resolved side
-  let K = null; // Last Constrained: most recent constrained-resolved side
+  let K = null; // Most recent side recorded on tails
   for (const day of ledger) {
     if (!day?.entries || typeof day.entries !== "object") throw new TypeError("Invalid Ledger Day");
     const entry = day.entries[code];
@@ -170,8 +169,13 @@ export function prepareDay(codes, ledger, nullCodes = [], toss = coin) {
   return wagers;
 }
 
+// Face and side stay independent, including the first tails.
+export function coinFace(mode) {
+  return mode === "O" ? "Heads" : "Tails";
+}
+
 export function notation(entry) {
-  return entry?.null === true ? "∅" : `${entry.mode}${entry.side}`;
+  return entry.null ? "∅" : coinFace(entry.mode)[0] + entry.side;
 }
 
 export function commitDay(day, ledger) {
@@ -225,7 +229,7 @@ export function commitAndPrepareNight({ wagers, ledger, day, nextNull = {} }, to
 }
 
 // ── Arithmetic ────────────────────────────────────────────────────────────
-// p = P(side A | Open). π = P(side A) overall.
+// p = P(side A | heads). π = P(side A) overall.
 // π = (2 + 3p) / 7, bounded 2/7 ≤ π ≤ 5/7.
 
 export const PI_MIN = 2 / 7;
@@ -271,11 +275,10 @@ export function stats(ledger, code) {
 }
 
 // ── Simulation ────────────────────────────────────────────────────────────
-// The rule is deterministic; the coin is uniform; p parameterizes open
-// resolution. Seeding follows the same first-constrained-resolves-open rule.
+// Both on heads and on the first tails, p is the chance of choosing A.
 
 export function simulate(p, steps, random = rnd) {
-  if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError("Open Side probability must be between 0 and 1");
+  if (!Number.isFinite(p) || p < 0 || p > 1) throw new RangeError("Choice probability must be between 0 and 1");
   if (!Number.isInteger(steps) || steps < 1) throw new RangeError("Simulation steps must be a positive integer");
   const toss = () => coin(random);
   let mem = { L: null, K: null };
@@ -297,7 +300,7 @@ export function simulate(p, steps, random = rnd) {
 
 export function exportText(wagers, ledger) {
   const days = [...ledger].sort((left, right) => right.day - left.day);
-  const lines = ["ATDU ledger", "O/C = Flip   A/B = Side   ∅ = Skipped   r = Revision"];
+  const lines = ["ATDU ledger", "H = Heads   T = Tails   A/B = Side   ∅ = Void   r = Revision"];
   const seen = new Set();
   function describe(wager) {
     seen.add(`${wager.code}:${wager.revision}`);
