@@ -382,7 +382,8 @@ small { font-size: .8125rem; }
   font-weight: 600;
   font-style: normal;
 }
-.reading-lead, .operator { display: inline-block; max-width: 100%; }
+.reading-start, .reading-lead, .operator { display: inline-block; max-width: 100%; }
+.reading-lead { color: var(--muted); font-weight: 460; }
 .side-copy .operator { font-weight: 620; }
 .side-copy {
   min-width: 0;
@@ -947,30 +948,21 @@ html:has(.flip-event[open]) { scrollbar-gutter: auto; }
   overflow: visible;
 }
 .event-stage--day .physical-coin, .event-stage--record .physical-coin { margin-bottom: 32px; }
-/* Keep the Day in its own column. Wrap each Code with its mark.
-   Two character spaces keep the marks aligned across different Codes. */
+/* Keep each code and mark together as the row wraps. */
 .ledger-tape {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   width: fit-content;
   max-width: 100%;
   overflow: auto;
   margin: 26px auto 0;
-  padding: 13px 7px 13px 16px;
+  padding: 13px 8px;
   font: 500 .94rem/1.6 var(--mono);
   background: var(--metal);
   border-block: 1px dashed var(--edge);
   animation: print .42s var(--ease);
 }
-.ledger-tape strong {
-  display: grid;
-  place-items: center;
-  margin: 3px 5px 3px 0;
-  padding-right: 14px;
-  border-right: 1px solid var(--trim);
-  color: var(--accent);
-}
-.ledger-tape div { text-wrap: balance; }
 .ledger-tape span {
   display: inline-grid;
   grid-template-columns: 2ch auto;
@@ -1108,9 +1100,8 @@ html:has(.flip-event[open]) { scrollbar-gutter: auto; }
   .flip-readings .side-copy { font-size: 1rem; line-height: 1.4; }
 }
 @media (max-height: 680px), (max-width: 365px) {
-  .ledger-tape { padding: 7px 1px 7px 7px; margin-top: 12px; }
-  .ledger-tape strong { padding-right: 6px; margin-right: 1px; }
-  .ledger-tape span { gap: 4px; margin: 1px 3px; }
+  .ledger-tape { padding: 7px 2px; margin-top: 12px; }
+  .ledger-tape span { gap: 3px; margin: 1px 3px; }
   .ledger-tape .ledger-code { min-height: max(30px, 1.8rem); }
   .ledger-tape .ledger-code::before { inset: 2px; }
 }
@@ -1178,6 +1169,15 @@ html:has(.flip-event[open]) { scrollbar-gutter: auto; }
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   align-items: start;
   gap: 24px;
+}
+@media (width > 860px) {
+  .surface--ledger:has(col:last-child:nth-child(-n + 4)) {
+    max-width: 912px;
+    margin-inline: auto;
+  }
+  .ledger-layout:has(col:last-child:nth-child(-n + 4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .ledger-machine, .memory-panel, .fair-distribution {
   min-width: 0;
@@ -1259,14 +1259,15 @@ html:has(.flip-event[open]) { scrollbar-gutter: auto; }
   content: "";
   position: absolute;
   inset: 5px 2px;
-  border: 1px solid;
+  border: 1px solid var(--trim);
+  background: #ffffff06;
   border-radius: 6px;
 }
 .ledger-code--oa, .ledger-code--ca { color: var(--side-a); }
 .ledger-code--ob, .ledger-code--cb { color: var(--side-b); }
-.ledger-code--ca::before, .ledger-code--cb::before { border: 3px double; opacity: .74; }
+.ledger-code--ca::before, .ledger-code--cb::before { border: 3px double #53565a; }
 .ledger-code--null { color: var(--muted); font: 1.2rem system-ui; }
-.ledger-code--null::before { border-style: dashed; opacity: .68; }
+.ledger-code--null::before { content: none; }
 @media (hover: hover) {
   button.ledger-code:hover, .ledger-table thead button:not(.is-selected):hover { background: #e0dfdb18; }
 }

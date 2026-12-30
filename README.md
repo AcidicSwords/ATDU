@@ -19,7 +19,7 @@ The scope applies to both sides. In X, enter the words that follow “I will”.
 | Structure | Side A | Side B | Example fields in order |
 | --- | --- | --- | --- |
 | Enactment | I will X | I will not X | open the window |
-| Route | I will X through Y | I will X through Z | enter the hall · the east door · the west door |
+| Route | I will X via Y | I will X via Z | enter the hall · the east door · the west door |
 | Range | I will X at most Y | I will X at least Y | wait for · 10 minutes |
 | Precedence | I will X before Y | I will X after Y | make the call · lunch |
 | With/Without | I will X with Y | I will X without Y | read · background music |

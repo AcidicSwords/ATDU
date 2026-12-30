@@ -80,11 +80,15 @@ function StorageNotice({ message, temporary, dismiss }) {
 function Reading({ wager, side }) {
   const { text, lead, left, operator, right, symbol } = readSide(wager, side);
   if (!text || !symbol) return text;
+  const opening = lead && <span className="reading-lead">{lead}</span>;
+  const link = operator && <span className="operator">{operator}</span>;
   return (
     <>
-      {lead && <><span className="reading-lead">{lead}</span>{" "}</>}
-      {left && <span data-term="X">{left}</span>}{left && " "}
-      {operator && <><span className="operator">{operator}</span>{" "}</>}
+      {left ? (
+        <>{opening}{lead && " "}<span data-term="X">{left}</span>{" "}{link}{" "}</>
+      ) : (lead || operator) && (
+        <><span className="reading-start">{opening}{lead && operator && " "}{link}</span>{" "}</>
+      )}
       <span data-term={symbol}>{right}</span>
     </>
   );
@@ -96,7 +100,8 @@ function StructureList({ selected, onSelect, structures = WAGER_STRUCTURES }) {
   const Row = onSelect ? "label" : "div";
   // Move the common opening into the headings only when it applies to
   // every row. Each radio still has both full readings as its name.
-  const lead = structures.every(({ terms }) => terms[0].name === "verb") ? `${WAGER_LEAD} ` : "";
+  const common = `${WAGER_LEAD} `;
+  const lead = structures.every(({ readings }) => readings[0].startsWith(common)) ? common : "";
   return (
     <div className={onSelect ? "structure-picker" : "grammar-grid"} data-full-rows={!lead || undefined}
       role={onSelect ? "radiogroup" : "group"} aria-labelledby={id}>
@@ -174,7 +179,7 @@ function wordingHints(preview) {
     check("X", left, operator, side);
     check(symbol, operator, right, side);
   }
-  const { verb } = preview.variables;
+  const verb = preview.variables.verb ?? preview.variables.result;
   if (verb && !hints.X && /^(?:I(?:['’](?:ll|m|d|ve))?|to|not|do not|don['’]t)\s/i.test(verb)) {
     hints.X = `Enter the words that follow “${WAGER_LEAD}”.`;
   }
@@ -791,13 +796,10 @@ function FlipEvent({ origin, dayNumber, closingDay, wagers, results, predeclared
 function LedgerTape({ day, wagers }) {
   return (
     <div className="ledger-tape">
-      <strong>{String(day.day).padStart(3, "0")}</strong>
-      <div>
-        {orderedCodes(wagers, day.entries).map((code) => {
-          const mark = notation(day.entries[code]);
-          return <span key={code}>{code} <b className={ledgerCodeClass(mark)}>{mark}</b></span>;
-        })}
-      </div>
+      {orderedCodes(wagers, day.entries).map((code) => {
+        const mark = notation(day.entries[code]);
+        return <span key={code}>{code} <b className={ledgerCodeClass(mark)}>{mark}</b></span>;
+      })}
     </div>
   );
 }
@@ -1687,7 +1689,7 @@ function DataControls({ session, replaceData }) {
       <h2>Data</h2>
       <p>{session.temporary
         ? "Enable browser storage to restore a backup."
-        : "A backup includes your saved wagers, today’s results and the ledger."}</p>
+        : "A backup includes your wagers, the ledger, the current day and any skips for the next day."}</p>
       <div className="data-actions">
         <SaveBackup state={session.state} />
         <input key={session.id} ref={picker} type="file" accept=".json,application/json" hidden onChange={readBackup} />
@@ -1727,10 +1729,7 @@ function DataControls({ session, replaceData }) {
 }
 
 function RuleSurface({ session, replaceData, onClose }) {
-  const [{ simulation, chain }, setRun] = useState(runSimulation);
-
-  const position = (value) => `${value * 100}%`;
-  const percent = (value) => `${Math.round(value * 100)}%`;
+  const [showSimulation, setShowSimulation] = useState(false);
 
   return (
     <section className="surface surface--rule">
@@ -1756,8 +1755,8 @@ function RuleSurface({ session, replaceData, onClose }) {
 
         <article className="rule-card">
           <h2>Today</h2>
-          <p>When both sides appear, choose one. If a wager no longer applies or either side becomes unavailable, select <strong>Skip today</strong>.</p>
-          <p>You can change a selection or undo a skip until you record the day.</p>
+          <p>When both sides appear, choose one. If the wager no longer applies or either side becomes unavailable, select <strong>Skip today</strong>.</p>
+          <p>You can change your choice or undo that skip until you record the day.</p>
         </article>
 
         <article className="rule-card">
@@ -1772,57 +1771,73 @@ function RuleSurface({ session, replaceData, onClose }) {
           </details>
         </article>
 
-        <details className="rule-card rule-details">
+        <details className="rule-card rule-details" onToggle={(event) => {
+          if (event.currentTarget.open) setShowSimulation(true);
+        }}>
           <summary>Simulation</summary>
-          <p>The bars show the probability of each count in 20 flips of a fair coin. The highlighted bar marks the latest count.</p>
-          <div className="fair-distributions">
-            <FairDistribution
-              title="First flip"
-              outcome="O"
-              count={chain.openCount}
-              total={chain.conditionTotal}
-              observedInWindow={chain.recentOpen}
-            />
-            <FairDistribution
-              title="Second flip"
-              outcome="Last side"
-              count={chain.lastCount}
-              total={chain.referenceTotal}
-              observedInWindow={chain.recentLast}
-            />
-          </div>
-          <h2>Share of days with side A</h2>
-          <p>Each row simulates 365 days without skips. The first column gives the chance <i>p</i> of choosing A when both sides are available.</p>
-          <p>The long-run share is <strong className="operator">(2 + 3<i>p</i>) / 7</strong>. The shaded area covers <strong className="operator">2/7 to 5/7</strong>. A single run may fall outside that range.</p>
-          <div className="simulation" role="table" aria-label="Share of days with side A" aria-live="polite" aria-atomic="true">
-            <div className="simulation__head" role="row">
-              <span role="columnheader">Choose A (p)</span>
-              <span aria-hidden="true" />
-              <span role="columnheader">365 days</span>
-              <span role="columnheader">Long run</span>
-            </div>
-            {simulation.map((row) => (
-              <div className="simulation__row" role="row" key={row.p}>
-                <strong role="cell">{percent(row.p)}</strong>
-                <div className="simulation__track" aria-hidden="true">
-                  <i className="simulation__bounds" style={{ left: position(PI_MIN), right: position(1 - PI_MAX) }} />
-                  <i className="simulation__expected" style={{ left: position(row.theory) }} />
-                  <i className="simulation__observed" style={{ left: position(row.observed) }} />
-                </div>
-                <b role="cell">{percent(row.observed)}</b>
-                <span role="cell">{percent(row.theory)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="simulation__foot">
-            <p className="simulation__legend"><i /> 365 days <i /> Long run</p>
-            <button className="button button--quiet" onClick={() => setRun(runSimulation())}>Run again</button>
-          </div>
+          {showSimulation && <Simulation />}
         </details>
 
         <DataControls session={session} replaceData={replaceData} />
       </div>
     </section>
+  );
+}
+
+// Run on first opening. Keep the same sample when the section is folded.
+function Simulation() {
+  const [{ simulation, chain }, setRun] = useState(runSimulation);
+
+  const position = (value) => `${value * 100}%`;
+  const percent = (value) => `${Math.round(value * 100)}%`;
+
+  return (
+    <>
+      <p>The bars show the probability of each count in 20 flips of a fair coin. The highlighted bar marks the latest count.</p>
+      <div className="fair-distributions">
+        <FairDistribution
+          title="First flip"
+          outcome="O"
+          count={chain.openCount}
+          total={chain.conditionTotal}
+          observedInWindow={chain.recentOpen}
+        />
+        <FairDistribution
+          title="Second flip"
+          outcome="Last side"
+          count={chain.lastCount}
+          total={chain.referenceTotal}
+          observedInWindow={chain.recentLast}
+        />
+      </div>
+      <h2>Share of days with side A</h2>
+      <p>Each row simulates 365 days without skips. The first column gives the chance <i>p</i> of choosing A when both sides are available.</p>
+      <p>The long-run share is <strong className="operator">(2 + 3<i>p</i>) / 7</strong>. The shaded area covers <strong className="operator">2/7 to 5/7</strong>. A single run may fall outside that range.</p>
+      <div className="simulation" role="table" aria-label="Share of days with side A" aria-live="polite" aria-atomic="true">
+        <div className="simulation__head" role="row">
+          <span role="columnheader">Choose A (p)</span>
+          <span aria-hidden="true" />
+          <span role="columnheader">365 days</span>
+          <span role="columnheader">Long run</span>
+        </div>
+        {simulation.map((row) => (
+          <div className="simulation__row" role="row" key={row.p}>
+            <strong role="cell">{percent(row.p)}</strong>
+            <div className="simulation__track" aria-hidden="true">
+              <i className="simulation__bounds" style={{ left: position(PI_MIN), right: position(1 - PI_MAX) }} />
+              <i className="simulation__expected" style={{ left: position(row.theory) }} />
+              <i className="simulation__observed" style={{ left: position(row.observed) }} />
+            </div>
+            <b role="cell">{percent(row.observed)}</b>
+            <span role="cell">{percent(row.theory)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="simulation__foot">
+        <p className="simulation__legend"><i /> 365 days <i /> Long run</p>
+        <button className="button button--quiet" onClick={() => setRun(runSimulation())}>Run again</button>
+      </div>
+    </>
   );
 }
 

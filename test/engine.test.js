@@ -76,6 +76,16 @@ test("initialized Constrained events select either memory fairly and invert it",
   }
 });
 
+test("equal counts and the same last entry can give different next sides", () => {
+  const nextC = (sequence) => {
+    const records = sequence.map(([mode, side]) => ({ entries: { W: { mode, side } } }));
+    const mem = memory(records, "W");
+    return [true, false].map((last) => flipWager(mem, tosses(false, last)).side);
+  };
+  assert.deepEqual(nextC(["CA", "OB", "CA", "CB", "OA"]), ["B", "A"]);
+  assert.deepEqual(nextC(["CA", "CB", "CA", "OB", "OA"]), ["B", "B"]);
+});
+
 test("each Wager consumes independent Coin tosses", () => {
   const toss = tosses(true, false, true);
   const day = flipDay(["W1", "W2"], ledger, toss);
@@ -106,6 +116,8 @@ test("all five structures derive two readings from one set of terms", () => {
     ["NOT", { verb: "FaceTime Lee" }, "I will FaceTime Lee", "I will not FaceTime Lee"],
     ["BIFURCATION", { verb: "Send the PDF", routeA: "the portal", routeB: "Alex" },
       "I will send the PDF through the portal", "I will send the PDF through Alex"],
+    ["BIFURCATION", { result: "Send the PDF", routeA: "the portal", routeB: "Alex" },
+      "I will send the PDF via the portal", "I will send the PDF via Alex"],
     ["ASYMPTOTE", { verb: "read for", reference: "an hour" }, "I will read for at most an hour", "I will read for at least an hour"],
     ["ASYMPTOTE", { verb: "Take", reference: "three photos" }, "I will take at most three photos", "I will take at least three photos"],
     ["PRECEDENCE", { verb: "Set up", anchor: "10 AM" }, "I will set up before 10 AM", "I will set up after 10 AM"],

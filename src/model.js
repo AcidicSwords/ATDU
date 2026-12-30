@@ -26,14 +26,16 @@ function inlineVerb(phrase, instruction = false) {
   return phrase.replace(initial, (letter) => letter.toLowerCase());
 }
 
-// X is a verb phrase in all five forms. The earlier field names identify
-// wagers written as instructions. Their other terms have not changed.
+// X is always a verb phrase. Its saved field identifies the wording so
+// an earlier instruction or a route through Y keeps its original reading.
+const route = ["BIFURCATION", "Route", "consequence", "Enter the hall",
+  ["routeA", "First route", "the east door", "Enter the first route."],
+  ["routeB", "Second route", "the west door", "Enter the second route."],
+];
+
 const forms = [
   ["NOT", "Enactment", "action", "Open the window"],
-  ["BIFURCATION", "Route", "consequence", "Enter the hall",
-    ["routeA", "First route", "the east door", "Enter the first route."],
-    ["routeB", "Second route", "the west door", "Enter the second route."],
-  ],
+  route,
   ["ASYMPTOTE", "Range", "measure", "Wait for",
     ["reference", "Amount", "10 minutes", "Enter an amount."],
   ],
@@ -45,13 +47,14 @@ const forms = [
   ],
 ];
 
-function actionForm([key, label, previous, example, ...terms], instruction = false) {
-  const action = [instruction ? previous : "verb", "Action", instruction ? example : inlineVerb(example), "Enter an action."];
+function actionForm([key, label, previous, example, ...terms], field) {
+  const action = [field, "Action", field === previous ? example : inlineVerb(example), "Enter an action."];
   return structure(key, label, [action, ...terms]);
 }
 
-export const WAGER_STRUCTURES = Object.freeze(forms.map((form) => actionForm(form)));
-const instructions = new Map(forms.map((form) => [form[0], actionForm(form, true)]));
+export const WAGER_STRUCTURES = Object.freeze(forms.map((form) => actionForm(form, form === route ? "result" : "verb")));
+const through = actionForm(route, "verb");
+const instructions = new Map(forms.map((form) => [form[0], actionForm(form, form[2])]));
 
 // Earlier wagers supplied a noun after “Do” or a means after “using”.
 // Their saved fields identify the original wording, including in the editor.
@@ -97,6 +100,7 @@ export function structureFor(draft) {
   const has = (name) => (source[name] ?? draft[name]) != null;
   if (key === "NOT" && has("act")) return activity;
   if (key === "USING" && has("means")) return instrument;
+  if (key === "BIFURCATION" && has("verb")) return through;
   const previous = instructions.get(key);
   if (previous && has(previous.terms[0].name)) return previous;
   return CONSTRUCTORS.get(key);
@@ -119,15 +123,16 @@ export const schemaFromDraft = variablesFromDraft;
 
 function sideTerms(type, v, side) {
   const b = side === "B";
-  const action = v.verb != null
-    ? { lead: WAGER_LEAD, left: inlineVerb(v.verb) }
+  const verb = v.verb ?? v.result;
+  const action = verb != null
+    ? { lead: WAGER_LEAD, left: inlineVerb(verb) }
     : { left: v.act ?? v.measure ?? v.consequence };
   switch (type) {
     case "NOT":
       if (v.act != null) return { operator: b ? "Do not do" : "Do", right: v.act, symbol: "X" };
       if (v.action != null) return { operator: b ? "Do not" : "", right: b ? inlineVerb(v.action, true) : v.action, symbol: "X" };
-      return { lead: b ? `${WAGER_LEAD} not` : WAGER_LEAD, right: action.left, symbol: "X" };
-    case "BIFURCATION": return { ...action, operator: "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
+      return { lead: WAGER_LEAD, operator: b ? "not" : "", right: action.left, symbol: "X" };
+    case "BIFURCATION": return { ...action, operator: v.result != null ? "via" : "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
     case "ASYMPTOTE": return { ...action, operator: b ? "at least" : "at most", right: v.reference, symbol: "Y" };
     case "PRECEDENCE": return { ...action, operator: b ? "after" : "before", right: v.anchor, symbol: "Y" };
     case "USING":
