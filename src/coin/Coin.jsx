@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { BRAKE_AT } from "./mechanics.js";
+import { BRAKE_AT, rotationAt } from "./mechanics.js";
 import obverse from "./obverse.webp";
 import reverse from "./reverse.webp";
 
@@ -118,7 +118,6 @@ export function PhysicalCoin({ lift = 0, from = 0, to = 0, motion = "still", dur
     const previous = grip.current;
     const travel = motion === "still" && previous !== lift && seat.parentElement.getAnimations?.()
       .find((animation) => animation.transitionProperty === "transform");
-    const turns = Math.max(1, Math.round(duration / 560));
     const elapsed = duration * (motion === "spin" ? BRAKE_AT : motion === "brake" ? 1 - BRAKE_AT : 1);
     const start = performance.now();
     let frame;
@@ -137,11 +136,13 @@ export function PhysicalCoin({ lift = 0, from = 0, to = 0, motion = "still", dur
       } else if (motion === "spin" || motion === "brake") {
         const u = motion === "spin" ? t * BRAKE_AT : BRAKE_AT + t * (1 - BRAKE_AT);
         rise = 4 * u * (1 - u);
-        pitch = tilt + PI * (from + (2 * turns + to - from) * u);
+        pitch = tilt + PI * rotationAt(u, duration, from, to);
         roll = 0.19 * Math.sin(u * PI * 1.4) * rise;
       } else if (motion === "land") {
-        rise = 0.13 * Math.abs(Math.sin(2 * PI * t)) * (1 - t) ** 2;
-        pitch += 0.46 * Math.sin(t * 3 * PI) * (1 - t) ** 2;
+        // Contact, a short rebound and a much smaller second one.
+        const bounce = (2 * t) % 1;
+        rise = (t < .5 ? .11 : .022) * 4 * bounce * (1 - bounce);
+        pitch += 0.52 * Math.sin(t * 3 * PI) * (1 - t) ** 2;
         roll += 0.09 * Math.sin(t * 2 * PI) * (1 - t);
       }
       ctx.save();

@@ -1,20 +1,20 @@
 # ATDU · Agency Through Deterministic Uncertainty
 
-ATDU is a web app that works offline. Each wager has two sides, A and B. When you start a day, a wager shows either one assigned side or two sides to choose from.
+ATDU is a web app that works offline. Each wager has two sides, A and B. When you start a day, each included wager shows either one assigned side or two sides to choose from.
 
 ## Using ATDU
 
 1. In **Wagers**, select **New wager**. Enter a short code. In **Scope**, describe when the wager applies. Choose a structure, fill in the fields and check both sides in the preview.
-2. In **Coin**, include a wager only if it applies and both sides are available. Drag the coin up past the marks and release it, or tap it and select **Flip**.
+2. In **Coin**, select a wager to see both sides. Skip it if it doesn’t apply or either side is unavailable. Drag the coin up past the marks and release it, or tap it and select **Flip**.
 3. Select **Next** to advance one step or **Show results** to see all the results. Select **Go to Today** to open the day.
-4. In **Today**, choose a side for each wager that shows both. After your last selection, **Coin** opens. You can return to **Today** to make changes until you record the day.
+4. In **Today**, choose one side wherever both appear. **Coin** opens after your last selection. You can return to **Today** to make changes until you record the day.
 5. Starting the next day records the current one in **Ledger**. Select an entry to see the wager as it was that day. Select a column heading to see the last recorded side and the last C entry for that wager.
 
 Days stay open past midnight. If you skip every wager, select **Start day** to begin without a flip. If you retire the last wager, **Record** saves the current day without starting another.
 
 ### Writing a wager
 
-The scope applies to both sides. Wherever a letter appears twice, it stands for the same words.
+The scope applies to both sides. Within a row, a repeated letter stands for the same term.
 
 | Structure | Side A | Side B | What to enter |
 | --- | --- | --- | --- |
@@ -22,12 +22,13 @@ The scope applies to both sides. Wherever a letter appears twice, it stands for 
 | Route | X through Y | X through Z | Write the result as an instruction. Name two ways to achieve it. |
 | Range | X at most Y | X at least Y | Write the action, including any connecting word such as “for”. Give the amount and unit together. |
 | Precedence | X before Y | X after Y | Write the action, then give a time or name another event. |
+| With/Without | X using Y | X without using Y | Write the action, then name what to use on side A. |
 
 For Range, the exact amount satisfies both sides. For Precedence, simultaneous events satisfy neither.
 
 Codes use one or two letters or digits. The scope and each term can be up to 72 characters long. The editor normalizes spacing and Unicode. It flags repeated words where the fields meet the fixed wording. The examples in blank fields are never saved.
 
-You can switch structures and return to the words you entered for each one. Only the selected structure is saved. Your draft stays open while you visit other parts of the app. Cancel, close the editor or reload to discard it.
+You can switch structures and return to the words you entered for each one. Only the selected structure is saved. Your draft stays open while you visit other parts of the app. To discard it, select **Cancel**, close the editor or reload the page.
 
 Edits take effect when you start the next day. The current day and earlier entries keep their wording. Retiring a wager preserves its code and history. Restoring it makes it available for the next day.
 
@@ -59,6 +60,7 @@ The assigned side is the opposite of the selected side. The second flip takes pl
 
 ### Controls
 
+- In the wager editor, use the arrow keys to switch structures. Press Tab to move from the selected structure to its first field.
 - With the coin focused, use the arrow keys to adjust its height, End to raise it fully and Escape to lower it. Enter or Space raises the coin. Press again to confirm. Opening Rules or leaving the page cancels an unfinished gesture.
 - During a flip, tap the display to advance or press Escape to show all results. Reduced motion keeps the coin still.
 - In the ledger, the arrow keys move between entries. From a column heading, press Down for its newest entry. Enter opens an entry and Escape closes it.
@@ -73,7 +75,7 @@ The app saves the closing day and the next day together before showing the resul
 
 Tabs share a history within one storage partition. A short IndexedDB transaction serializes writes and stores the latest revision number. Before drawing or saving, each tab checks the revision and the exact state it last read. A conflicting action stops and the tab refreshes. Only the tab that started the flip shows the animation. Other tabs can open the saved results. If another tab changes a wager being edited, the draft stays readable but can’t overwrite the newer version.
 
-Older `atdu2-*` keys remain intact during migration. If an older pair of sides can’t be converted to the four structures without losing text, the app preserves the wording. Edit or retire that wager before the next flip. When upgrading from a version without tab coordination, reload other open copies once.
+Older `atdu2-*` keys remain intact during migration. If an older wager doesn’t fit a supported structure, the app preserves its wording. Edit or retire that wager before the next flip. When upgrading from a version without tab coordination, reload other open copies once.
 
 ## Development
 

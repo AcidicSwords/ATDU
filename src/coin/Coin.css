@@ -170,6 +170,11 @@
   box-shadow: 0 0 9px #e0dfdb91;
 }
 .is-armed .coin-toss__rail::before { border-color: #e0dfdb91; }
+@media (forced-colors: active) {
+  /* The release marks must survive removal of the background gradients. */
+  .coin-toss__scale::before, .coin-toss__scale::after { border-bottom: 2px solid CanvasText; }
+  .is-armed .coin-toss__scale::before, .is-armed .coin-toss__scale::after { border-bottom-width: 4px; }
+}
 .coin-toss__label {
   display: flex;
   align-items: center;
@@ -199,7 +204,6 @@
   .flip-control { position: static; padding-block: 8px 10px; }
   .coin-toss { --diameter: 82px; --run: 78px; margin-top: 6px; }
   .coin-toss__lift { top: -7px; }
-  .coin-flight::before { bottom: calc(4px - .36 * var(--diameter)); }
 }
 @media (width > 700px) and (360px <= height <= 500px) {
   .flip-control { position: sticky; top: calc(var(--bar) + env(safe-area-inset-top) + 10px); }

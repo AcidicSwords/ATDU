@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { FLIP_MS, rotationAt } from "../src/coin/mechanics.js";
 
 const appUrl = new URL("../src/App.jsx", import.meta.url);
 const cssUrl = new URL("../src/App.css", import.meta.url);
@@ -95,6 +96,25 @@ test("a toss shows both sides until it lands", async () => {
   assert.match(reveal, /landed && <strong className="flip-either">Either side/);
   assert.match(reveal, /<WagerGeometry wager=\{wager\}/);
   assert.match(reveal, /landed \|\| \(turning && !reducedMotion\) \? Number\(current.mode === "C"\) : startFace/);
+});
+
+test("either face launches identically and lands on the saved result at every pace", () => {
+  for (const duration of [FLIP_MS, FLIP_MS * .65, FLIP_MS * .26]) {
+    for (const from of [0, 1]) {
+      for (const to of [0, 1]) {
+        let angle = rotationAt(0, duration, from, to);
+        assert.equal(angle, from);
+        for (let frame = 1; frame <= 100; frame++) {
+          const t = frame / 100;
+          const next = rotationAt(t, duration, from, to);
+          if (t <= .5) assert.equal(next, rotationAt(t, duration, from, 1 - to));
+          assert.ok(next > angle);
+          angle = next;
+        }
+        assert.equal(angle % 2, to);
+      }
+    }
+  }
 });
 
 test("the Coin gesture remains physical, keyboard operable, guarded, and skippable", async () => {

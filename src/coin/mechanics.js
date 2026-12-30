@@ -2,6 +2,16 @@ export const BRAKE_AT = 0.64;
 export const FLIP_MS = 1580;
 export const LAND_MS = 300;
 
+// Measure rotation in half turns. Both faces have the same launch and
+// ascent. Blend in the final half turn on the way down, without reversing.
+export function rotationAt(time, duration, from, to) {
+  const turns = Math.max(1, Math.round(duration / 560));
+  const descent = Math.max(0, 2 * time - 1);
+  const blend = descent * descent * (3 - 2 * descent);
+  const spin = time + .2 * time * (1 - time);
+  return from + (2 * turns + .5) * spin + (from === to ? -.5 : .5) * blend;
+}
+
 // Short, inharmonic impacts. Each material is synthesized once, then replayed
 // at contact. No Side, Wager or result enters the audio path.
 export function startMechanicalSound(enabled) {

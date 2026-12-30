@@ -8,15 +8,41 @@ export const STORAGE_KEYS = Object.freeze({
   legacyNextNull: "atdu2-n",
 });
 
+// Field order gives each term its letter. Read the symbolic pair through
+// the same grammar as a saved wager, without putting examples in the draft.
+function structure(key, label, fields) {
+  const terms = fields.map(([name, label, example, required], i) =>
+    Object.freeze({ name, label, example, required, symbol: "XYZ"[i] }));
+  const symbols = Object.fromEntries(terms.map(({ name, symbol }) => [name, symbol]));
+  const readings = ["A", "B"].map((side) => joinTerms(sideTerms(key, symbols, side)));
+  return Object.freeze({ key, label, terms: Object.freeze(terms), readings: Object.freeze(readings) });
+}
+
 export const WAGER_STRUCTURES = Object.freeze([
-  Object.freeze({ key: "NOT", form: "Do X / Do not do X", label: "Enactment", description: "Whether to do something" }),
-  Object.freeze({ key: "BIFURCATION", form: "X through Y / X through Z", label: "Route", description: "Two ways to reach the same result" }),
-  Object.freeze({ key: "ASYMPTOTE", form: "X at most Y / X at least Y", label: "Range", description: "An upper or lower limit" }),
-  Object.freeze({ key: "PRECEDENCE", form: "X before Y / X after Y", label: "Precedence", description: "Before or after a time or event" }),
+  structure("NOT", "Enactment", [
+    ["act", "Activity", "a test run", "Enter an activity."],
+  ]),
+  structure("BIFURCATION", "Route", [
+    ["consequence", "Result", "Enter the hall", "Enter the result."],
+    ["routeA", "First route", "the east door", "Enter the first route."],
+    ["routeB", "Second route", "the west door", "Enter the second route."],
+  ]),
+  structure("ASYMPTOTE", "Range", [
+    ["measure", "Action", "Wait for", "Enter an action."],
+    ["reference", "Amount", "10 minutes", "Enter an amount."],
+  ]),
+  structure("PRECEDENCE", "Precedence", [
+    ["act", "Action", "Make the call", "Enter an action."],
+    ["anchor", "Time or event", "lunch", "Enter a time or event."],
+  ]),
+  structure("USING", "With/Without", [
+    ["act", "Action", "Draw a circle", "Enter an action."],
+    ["means", "What to use", "a compass", "Enter what to use."],
+  ]),
 ]);
 
 export const TEXT_LIMITS = Object.freeze({ code: 2, scope: 72, situation: 72, term: 72, side: 168 });
-const CONSTRUCTORS = new Set(WAGER_STRUCTURES.map(({ key }) => key));
+const CONSTRUCTORS = new Map(WAGER_STRUCTURES.map((item) => [item.key, item]));
 
 function isRecord(value) { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 function positiveInteger(value, fallback = 1) { return Number.isInteger(value) && value > 0 ? value : fallback; }
@@ -48,17 +74,16 @@ function constructorOf(value) {
 function variablesOf(value) { return isRecord(value?.variables) ? value.variables : isRecord(value?.schema) ? value.schema : {}; }
 
 export function variablesFromDraft(draft) {
-  const constructor = constructorOf(draft);
+  const structure = CONSTRUCTORS.get(constructorOf(draft));
   const source = variablesOf(draft);
-  const read = (key, fallbackKey = key) => normalizeAuthoredText(source[key] ?? draft?.[fallbackKey]);
-  if (constructor === "NOT") return { act: read("act") };
-  if (constructor === "BIFURCATION") return { consequence: read("consequence"), routeA: read("routeA"), routeB: read("routeB") };
-  if (constructor === "ASYMPTOTE") return {
-    measure: read("measure"),
-    reference: normalizeAuthoredText(source.reference ?? source.boundary ?? draft?.reference ?? draft?.boundary),
-  };
-  if (constructor === "PRECEDENCE") return { act: read("act"), anchor: read("anchor") };
-  return {};
+  const variables = {};
+  for (const { name } of structure?.terms ?? []) {
+    // Early Range drafts called the reference "boundary".
+    variables[name] = normalizeAuthoredText(name === "reference"
+      ? source.reference ?? source.boundary ?? draft.reference ?? draft.boundary
+      : source[name] ?? draft[name]);
+  }
+  return variables;
 }
 
 export const schemaFromDraft = variablesFromDraft;
@@ -72,6 +97,7 @@ function sideTerms(type, v, side) {
     case "BIFURCATION": return { left: v.consequence, operator: "through", right: b ? v.routeB : v.routeA, symbol: b ? "Z" : "Y" };
     case "ASYMPTOTE": return { left: v.measure, operator: b ? "at least" : "at most", right: v.reference, symbol: "Y" };
     case "PRECEDENCE": return { left: v.act, operator: b ? "after" : "before", right: v.anchor, symbol: "Y" };
+    case "USING": return { left: v.act, operator: b ? "without using" : "using", right: v.means, symbol: "Y" };
     default: return {};
   }
 }
@@ -105,26 +131,17 @@ export function validateWagerDraft(draft, existingCodes = [], originalCode = nul
   const constructor = constructorOf(draft);
   const variables = variablesFromDraft({ ...draft, constructor });
   const errors = {};
-  if (!code) errors.code = "Use one or two letters or digits.";
+  if (!code) errors.code = "Enter a code.";
   if (code && code !== normalizeCode(originalCode) && existingCodes.some((candidate) => normalizeCode(candidate) === code)) errors.code = "That code is already in use.";
   if (!scope) errors.scope = "Specify when the wager applies.";
-  if (!CONSTRUCTORS.has(constructor)) errors.constructor = "Choose a structure.";
-  if (constructor === "NOT") {
-    if (!variables.act) errors.act = "Enter an activity.";
-  } else if (constructor === "BIFURCATION") {
-    if (!variables.consequence) errors.consequence = "Enter the result.";
-    if (!variables.routeA) errors.routeA = "Enter the first route.";
-    if (!variables.routeB) errors.routeB = "Enter the second route.";
-    if (variables.routeA && variables.routeB && comparableText(variables.routeA) === comparableText(variables.routeB)) {
-      errors.routeA = "Use two different routes.";
-      errors.routeB = "Use two different routes.";
-    }
-  } else if (constructor === "ASYMPTOTE") {
-    if (!variables.measure) errors.measure = "Enter an action.";
-    if (!variables.reference) errors.reference = "Enter an amount.";
-  } else if (constructor === "PRECEDENCE") {
-    if (!variables.act) errors.act = "Enter an action.";
-    if (!variables.anchor) errors.anchor = "Enter a time or event.";
+  const structure = CONSTRUCTORS.get(constructor);
+  if (!structure) errors.constructor = "Choose a structure.";
+  for (const { name, required } of structure?.terms ?? []) {
+    if (!variables[name]) errors[name] = required;
+  }
+  if (variables.routeA && variables.routeB && comparableText(variables.routeA) === comparableText(variables.routeB)) {
+    errors.routeA = "Use two different routes.";
+    errors.routeB = errors.routeA;
   }
   const candidate = { code, scope, constructor, variables };
   const sides = deriveSides(candidate);
