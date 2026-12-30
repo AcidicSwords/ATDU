@@ -626,6 +626,28 @@ test("a first flip with one wager keeps the gesture and its instruction in view"
   }
 });
 
+test("enlarged text leaves both actions reachable when every wager is skipped", async ({ page }) => {
+  const wagers = ["X", "Y", "Z"].map((code) => definition(code));
+  const bound = Object.fromEntries(wagers.map((wager) => [
+    wager.code, { mode: "O", side: "A", definition: snapshot(wager) },
+  ]));
+  await seed(page, { ...emptyState(), wagers, day: { day: 1, wagers: bound }, nextNull: { X: true, Y: true, Z: true } });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[740, 360], [960, 540]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole("button", { name: "Lift coin" }).click();
+    const cancel = page.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Start day" })).toBeInViewport({ ratio: 1 });
+    await expectNoPageOverflow(page);
+    await cancel.click();
+  }
+  expect((await stored(page)).day.day).toBe(1);
+});
+
 test("a lifted Coin keeps Cancel and Flip above the phone navigation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });

@@ -734,6 +734,7 @@ small { font-size: .8125rem; }
 
 /* Preparation is distinct from the act that commits it. */
 .coin-cabinet {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1.46fr) minmax(0, 1fr);
   align-items: start;
