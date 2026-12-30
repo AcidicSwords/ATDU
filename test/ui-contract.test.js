@@ -20,11 +20,11 @@ test("four primary surfaces and a secondary Rules utility are unique", async () 
   assert.doesNotMatch(source, /id: "rule"/);
 });
 
-test("startup routing follows pending receipt, active Wagers, and reconciliation", async () => {
+test("startup shows pending results first and resumes any saved day on Today", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /if \(state\.pendingReveal\) return "coin"/);
   assert.match(source, /if \(!state\.wagers\.some[\s\S]*?return "wager"/);
-  assert.match(source, /state\.day && !reconciled\(state\.day\)[\s\S]*?return "today"/);
+  assert.match(source, /if \(state\.day\) return "today"/);
 });
 
 test("The editor previews both sides and saves one set of variables", async () => {
@@ -61,22 +61,24 @@ test("the day is saved before results appear", async () => {
   const engine = await readFile(engineUrl, "utf8");
   assert.match(engine, /export function commitAndPrepareNight/);
   assert.match(engine, /pendingReveal: nextDay \? \{ day: dayNumber, closingDay:/);
-  assert.match(source, /const next = await saveState\(base, change\)[\s\S]*event: reveal\(\)/);
+  assert.match(source, /const next = await write\(\)[\s\S]*event: reveal\(\)/);
   assert.match(source, /return replaceState\(\(state\) => \{\s*night = commitAndPrepareNight\(state\)/);
 });
 
 test("refresh opens saved results without another draw", async () => {
   const source = await readFile(appUrl, "utf8");
   assert.match(source, /savedTicket\(first.state, "settle"\)/);
-  assert.match(source, /savedTicket\(next.state, "held"\)/);
+  assert.match(source, /savedTicket\(next.state, [^)]*"held"\)/);
   assert.match(source, /acknowledgeReveal\(\)/);
 });
 
-test("the last selection in Today returns to Coin", async () => {
+test("a completed day offers an explicit way to return to Coin", async () => {
   const source = await readFile(appUrl, "utf8");
   const today = source.slice(source.indexOf("function TodaySurface"), source.indexOf("function NextDayPreflight"));
   assert.match(today, /saveDay\(\(bound\) =>/);
-  assert.match(source, /reconciled\(saved.state.day\)\)[\s\S]*?navigate\("coin"\)/);
+  assert.match(today, /!remaining[\s\S]*?onClick=\{goCoin\}>Go to Coin/);
+  const saveDay = source.slice(source.indexOf("function saveDay"), source.indexOf("function saveNextNull"));
+  assert.doesNotMatch(saveDay, /navigate\(|setTimeout/);
 });
 
 test("the flip, saved results and Today use the same wager and available sides", async () => {

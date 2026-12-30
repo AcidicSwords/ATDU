@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { commitAndPrepareNight, memory } from "../src/engine.js";
-import { createEmptyAppState, hydrateAppState } from "../src/model.js";
-import { saveState } from "../src/storage.js";
+import { createEmptyAppState, hydrateAppState, migrateLegacyState } from "../src/model.js";
+import { makeBackup, parseBackup, readState, restoreState, saveState } from "../src/storage.js";
 
 const wager = { code: "R", scope: "Scope", constructor: "NOT", variables: { act: "X" }, revision: 1, retired: false };
 const first = { day: 1, date: "", entries: { R: { mode: "C", side: "A" } } };
@@ -87,4 +87,88 @@ test("a record can lack a historical definition but cannot silently borrow anoth
   assert.deepEqual(append(second).state.ledger[1], second);
   assert.throws(() => append({ ...second, definitions: { R: { ...wager, code: "Q" } } }));
   assert.throws(() => append({ ...second, definitions: [] }));
+});
+
+test("backups preserve the saved flip, earlier wording, edits and skips independently", () => {
+  const skipped = saveState(session(), (s) => ({ ...s, nextNull: { R: true } }));
+  const firstNight = flip(skipped);
+  const changed = saveState(firstNight, (s) => ({
+    ...s, pendingReveal: null, wagers: [{ ...wager, scope: "Later", revision: 2 }],
+  }));
+  const secondNight = flip(changed, false, true);
+  assert.equal(secondNight.state.ledger[1].definitions.R.scope, "Scope");
+  assert.equal(secondNight.state.day.wagers.R.definition.scope, "Later");
+  assert.deepEqual(secondNight.state.pendingReveal, { day: 3, closingDay: 2 });
+  for (const { state } of [skipped, firstNight, changed, secondNight]) {
+    const text = makeBackup(state);
+    const restored = parseBackup(text);
+    assert.deepEqual(restored, state);
+    assert.equal(makeBackup(restored), text);
+  }
+});
+
+test("legacy sides and entries without definitions round-trip through a backup", () => {
+  const state = migrateLegacyState({
+    wagers: JSON.stringify([{ code: "R", type: "NOT", name: "Scope", a: "First", b: "Second" }]),
+    ledger: JSON.stringify([first]),
+    day: JSON.stringify({ day: 2, wagers: { R: { mode: "C", side: "B" } } }),
+    nextNull: JSON.stringify({ R: true }),
+  });
+  assert.equal(state.wagers[0].needsRebind, true);
+  assert.deepEqual(state.day.wagers.R.definition.legacySides, { A: "First", B: "Second" });
+  assert.equal(state.ledger[0].definitions, undefined);
+  assert.deepEqual(parseBackup(makeBackup(state)), state);
+});
+
+test("restore rejects unknown formats, incomplete files and data that hydration would alter", async () => {
+  const skipped = flip(saveState(session(), (s) => ({ ...s, nextNull: { R: true } })));
+  const pending = flip(saveState(skipped, (s) => ({ ...s, pendingReveal: null })), false, false);
+  const file = JSON.parse(makeBackup(pending.state));
+  for (const invalid of ["ATDU ledger", "{", "null", pending.raw, JSON.stringify({ ...file, version: 2 })]) {
+    assert.throws(() => parseBackup(invalid));
+  }
+  const mutations = [
+    (s) => { s.version++; },
+    (s) => { s.revision = -1; },
+    (s) => { s.wagers[0].scope = " Leading space"; },
+    (s) => { s.wagers[0].revision = Number.MAX_SAFE_INTEGER + 1; },
+    (s) => { s.wagers.push(s.wagers[0]); },
+    (s) => { s.ledger[1].entries.R.side = "A"; },
+    (s) => { s.ledger[1].definitions.R.code = "Z"; },
+    (s) => { s.ledger[0].entries.R.mode = "O"; s.day.wagers.R.reference = "L"; },
+    (s) => { Object.assign(s.day.wagers.R, { seed: true, reference: null, referenceSide: null }); },
+    (s) => { s.day.wagers.R.referenceSide = "B"; s.day.wagers.R.side = "A"; },
+    (s) => { s.day.wagers.R.nulled = true; },
+    (s) => { Object.assign(s.day.wagers.R, { seed: true, side: null, reference: null, referenceSide: null }); },
+    (s) => { delete s.day.wagers.R.definition; },
+    (s) => { s.nextNull.Q = true; },
+    (s) => { s.pendingReveal.closingDay = 1; },
+    (s) => { delete s.pendingReveal; },
+    (s) => { s.restoreRevision = 7; },
+  ];
+  for (const mutate of mutations) {
+    const state = structuredClone(file.state);
+    mutate(state);
+    assert.throws(() => parseBackup(JSON.stringify({ ...file, state })));
+    assert.throws(() => makeBackup(state));
+  }
+  await assert.rejects(restoreState(session(), file.state), /requires storage/);
+  await assert.rejects(restoreState({ state: file.state }, { ...file.state, pendingReveal: false }), /Invalid backup/);
+});
+
+test("a reset remains visible after later edits and reloads but its marker stays out of the backup", (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const reset = saveState(session(), createEmptyAppState);
+  assert.equal(reset.restoreRevision, 1);
+  const edit = saveState(reset, (s) => ({ ...s, wagers: [wager] }));
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => edit.raw } });
+  const reloaded = readState();
+  assert.equal(reloaded.restoreRevision, 1);
+  assert.equal(reloaded.state.revision, 2);
+  assert.deepEqual(reloaded.state, edit.state);
+  assert.doesNotMatch(makeBackup(reloaded.state), /restoreRevision/);
 });
